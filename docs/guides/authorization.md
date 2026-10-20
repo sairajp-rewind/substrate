@@ -388,3 +388,7 @@ For a shared cluster, beyond replacing the default bootstrap owner:
   `ate-api-server` limits `atelet` to actors on its node, but `atelet` doesn't
   check which worker on the node is asking
   ([#1564](https://github.com/agent-substrate/substrate/issues/1564)).
+- **`--experimental-openfga-cache` delays policy changes.** With this
+  `ate-api-server` flag set, each replica caches Check results and tuple reads
+  for 1s each. A Check result can be computed from a cached tuple read, so a
+  grant or revoke can take up to 2s to apply.
