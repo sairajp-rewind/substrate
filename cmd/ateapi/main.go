@@ -271,7 +271,7 @@ func main() {
 		EgressGatewaySPIFFEIDs:   *egressGatewaySPIFFEIDs,
 		IngressRouterSPIFFEIDs:   *ingressRouterSPIFFEIDs,
 		APIServerSidecarSPIFFEID: *apiServerSidecarSPIFFEID,
-	})
+	}, otel.Meter("ateapi"))
 	if err != nil {
 		serverboot.Fatal(ctx, "Failed to initialize OpenFGA authz", err)
 	}
