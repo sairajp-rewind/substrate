@@ -40,6 +40,7 @@ import (
 	"go.ate.dev/substrate/cmd/ateapi/internal/store/dockerenv"
 	"go.ate.dev/substrate/internal/installdefaults"
 	"go.ate.dev/substrate/internal/resources"
+	"go.opentelemetry.io/otel/metric/noop"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -74,7 +75,7 @@ func SetupPostgresPersistence(t *testing.T) *atepg.Persistence {
 		t.Fatalf("creating OpenFGA server: %v", err)
 	}
 	t.Cleanup(fgaServer.Close)
-	_, policyManager, err := authz.New(context.Background(), pool, fgaServer, nil, DefaultSystemPrincipals())
+	_, policyManager, err := authz.New(context.Background(), pool, fgaServer, nil, DefaultSystemPrincipals(), noop.Meter{})
 	if err != nil {
 		t.Fatalf("initializing OpenFGA authz: %v", err)
 	}
@@ -119,6 +120,20 @@ func SetupPostgresPersistenceWithoutAuthz(t *testing.T) *atepg.Persistence {
 			t.Errorf("dropping PostgreSQL test database: %v", err)
 		}
 	})
+<<<<<<< HEAD
+=======
+	// The server always wires a PolicyManager, so test stores do too.
+	fgaServer, err := authz.NewOpenFGAServer(pool)
+	if err != nil {
+		t.Fatalf("creating OpenFGA server: %v", err)
+	}
+	t.Cleanup(fgaServer.Close)
+	_, policyManager, err := authz.New(ctx, pool, fgaServer, nil, DefaultSystemPrincipals(), noop.Meter{})
+	if err != nil {
+		t.Fatalf("initializing OpenFGA authz: %v", err)
+	}
+	persistence.SetPolicyManager(policyManager)
+>>>>>>> 1c08587bf (WIP authz metrics)
 	return persistence
 }
 
