@@ -1,0 +1,181 @@
+# Copyright 2026 The Agent Substrate Authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# OpenFGA cache A/B sweep (PR #3009) for 1x8cpu_size10: 0s, 500ms, 1s, 10s, 30s.
+tests:
+- name: ateapi_authz_hotpath_fake_1x8cpu_size10_cache_off
+  type: locust
+  description: 'ate-api-server hot-path authz on the fake data plane, 1 ate-api-server replica at 8 CPUs, size10 Postgres, cache off (0s): rate ladder 750-2500 cold resumes/s'
+  targetCluster: dev
+  file: /app/tests/resumepaused.py,/app/shapes/ladder_shape.py
+  duration: 23m
+  users: 3000
+  workerCount: 200
+  actorCPU: 5m
+  actorMemory: 5Mi
+  runnerCpu: '8'
+  runnerMemory: 2Gi
+  isolate:
+    delay: 150ms
+  ateArgs:
+  - --cordon-system-infra-components
+  - --cluster-size=size10
+  - --ateapi-authz-bootstrap-owners=system:serviceaccount:ate-system:ate-client
+  controlPlane:
+    apiServer:
+      replicas: 1
+      cpu: 8
+      memory: 4Gi
+      poolMaxConns: 64
+      openfgaCacheTTL: 0s
+    postgres:
+      args:
+      - track_wal_io_timing=on
+  flags:
+  - --ladder-spawn-rate
+  - '3000'
+  - --ladder
+  - 3000:3m@750,3000:3m@1000,3000:3m@1250,3000:3m@1500,3000:3m@1750,3000:3m@2000,3000:3m@2500
+- name: ateapi_authz_hotpath_fake_1x8cpu_size10_cache_500ms
+  type: locust
+  description: 'ate-api-server hot-path authz on the fake data plane, 1 ate-api-server replica at 8 CPUs, size10 Postgres, OpenFGA cache TTL 500ms: rate ladder 750-2500 cold resumes/s'
+  targetCluster: dev
+  file: /app/tests/resumepaused.py,/app/shapes/ladder_shape.py
+  duration: 23m
+  users: 3000
+  workerCount: 200
+  actorCPU: 5m
+  actorMemory: 5Mi
+  runnerCpu: '8'
+  runnerMemory: 2Gi
+  isolate:
+    delay: 150ms
+  ateArgs:
+  - --cordon-system-infra-components
+  - --cluster-size=size10
+  - --ateapi-authz-bootstrap-owners=system:serviceaccount:ate-system:ate-client
+  controlPlane:
+    apiServer:
+      replicas: 1
+      cpu: 8
+      memory: 4Gi
+      poolMaxConns: 64
+      openfgaCacheTTL: 500ms
+    postgres:
+      args:
+      - track_wal_io_timing=on
+  flags:
+  - --ladder-spawn-rate
+  - '3000'
+  - --ladder
+  - 3000:3m@750,3000:3m@1000,3000:3m@1250,3000:3m@1500,3000:3m@1750,3000:3m@2000,3000:3m@2500
+- name: ateapi_authz_hotpath_fake_1x8cpu_size10_cache_1s
+  type: locust
+  description: 'ate-api-server hot-path authz on the fake data plane, 1 ate-api-server replica at 8 CPUs, size10 Postgres, OpenFGA cache TTL 1s: rate ladder 750-2500 cold resumes/s'
+  targetCluster: dev
+  file: /app/tests/resumepaused.py,/app/shapes/ladder_shape.py
+  duration: 23m
+  users: 3000
+  workerCount: 200
+  actorCPU: 5m
+  actorMemory: 5Mi
+  runnerCpu: '8'
+  runnerMemory: 2Gi
+  isolate:
+    delay: 150ms
+  ateArgs:
+  - --cordon-system-infra-components
+  - --cluster-size=size10
+  - --ateapi-authz-bootstrap-owners=system:serviceaccount:ate-system:ate-client
+  controlPlane:
+    apiServer:
+      replicas: 1
+      cpu: 8
+      memory: 4Gi
+      poolMaxConns: 64
+      openfgaCacheTTL: 1s
+    postgres:
+      args:
+      - track_wal_io_timing=on
+  flags:
+  - --ladder-spawn-rate
+  - '3000'
+  - --ladder
+  - 3000:3m@750,3000:3m@1000,3000:3m@1250,3000:3m@1500,3000:3m@1750,3000:3m@2000,3000:3m@2500
+- name: ateapi_authz_hotpath_fake_1x8cpu_size10_cache_10s
+  type: locust
+  description: 'ate-api-server hot-path authz on the fake data plane, 1 ate-api-server replica at 8 CPUs, size10 Postgres, OpenFGA cache TTL 10s: rate ladder 750-2500 cold resumes/s'
+  targetCluster: dev
+  file: /app/tests/resumepaused.py,/app/shapes/ladder_shape.py
+  duration: 23m
+  users: 3000
+  workerCount: 200
+  actorCPU: 5m
+  actorMemory: 5Mi
+  runnerCpu: '8'
+  runnerMemory: 2Gi
+  isolate:
+    delay: 150ms
+  ateArgs:
+  - --cordon-system-infra-components
+  - --cluster-size=size10
+  - --ateapi-authz-bootstrap-owners=system:serviceaccount:ate-system:ate-client
+  controlPlane:
+    apiServer:
+      replicas: 1
+      cpu: 8
+      memory: 4Gi
+      poolMaxConns: 64
+      openfgaCacheTTL: 10s
+    postgres:
+      args:
+      - track_wal_io_timing=on
+  flags:
+  - --ladder-spawn-rate
+  - '3000'
+  - --ladder
+  - 3000:3m@750,3000:3m@1000,3000:3m@1250,3000:3m@1500,3000:3m@1750,3000:3m@2000,3000:3m@2500
+- name: ateapi_authz_hotpath_fake_1x8cpu_size10_cache_30s
+  type: locust
+  description: 'ate-api-server hot-path authz on the fake data plane, 1 ate-api-server replica at 8 CPUs, size10 Postgres, OpenFGA cache TTL 30s: rate ladder 750-2500 cold resumes/s'
+  targetCluster: dev
+  file: /app/tests/resumepaused.py,/app/shapes/ladder_shape.py
+  duration: 23m
+  users: 3000
+  workerCount: 200
+  actorCPU: 5m
+  actorMemory: 5Mi
+  runnerCpu: '8'
+  runnerMemory: 2Gi
+  isolate:
+    delay: 150ms
+  ateArgs:
+  - --cordon-system-infra-components
+  - --cluster-size=size10
+  - --ateapi-authz-bootstrap-owners=system:serviceaccount:ate-system:ate-client
+  controlPlane:
+    apiServer:
+      replicas: 1
+      cpu: 8
+      memory: 4Gi
+      poolMaxConns: 64
+      openfgaCacheTTL: 30s
+    postgres:
+      args:
+      - track_wal_io_timing=on
+  flags:
+  - --ladder-spawn-rate
+  - '3000'
+  - --ladder
+  - 3000:3m@750,3000:3m@1000,3000:3m@1250,3000:3m@1500,3000:3m@1750,3000:3m@2000,3000:3m@2500

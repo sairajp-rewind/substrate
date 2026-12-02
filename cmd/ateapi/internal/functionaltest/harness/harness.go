@@ -134,7 +134,7 @@ func New(t *testing.T, opts ...Option) *Harness {
 	h.serveVolumes(ac)
 
 	persistence := storetest.SetupPostgresPersistenceWithoutAuthz(t)
-	fgaServer, err := authz.NewOpenFGAServer(persistence.Pool())
+	fgaServer, err := authz.NewOpenFGAServer(persistence.Pool(), 0)
 	if err != nil {
 		t.Fatalf("creating the OpenFGA server: %v", err)
 	}
