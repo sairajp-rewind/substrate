@@ -201,7 +201,33 @@ def summarize(prom: str, s: dict[str, Any]) -> dict[str, Any]:
     }
     out.update(memory(prom, d, secs, b))
     out.update(openfga_cache(prom, d, secs, b))
+    out.update(authz_check_metrics(prom, d, secs, b))
     return out
+
+
+def authz_check_metrics(prom: str, d: str, secs: int, b: int) -> dict[str, Any]:
+    """OpenFGA Check latency (ms) and rate from ateapi's OTel histogram
+    ate.authz.check.duration (exported as ate_authz_check_duration_seconds)."""
+    metric = "ate_authz_check_duration_seconds"
+    sel = '{job="ate-api-server"}'
+
+    def pct_ms(q: float) -> float | None:
+        v = scalar(prom, f"histogram_quantile({q}, sum by (le) (increase({metric}_bucket{sel}[{d}])))", b)
+        return None if v is None else v * 1000.0
+
+    dur_sum = scalar(prom, f"sum(increase({metric}_sum{sel}[{d}]))", b)
+    dur_cnt = scalar(prom, f"sum(increase({metric}_count{sel}[{d}]))", b)
+    return {
+        "authz_check_p50_ms": pct_ms(0.5),
+        "authz_check_p90_ms": pct_ms(0.9),
+        "authz_check_p95_ms": pct_ms(0.95),
+        "authz_check_p99_ms": pct_ms(0.99),
+        "authz_check_mean_ms": (
+            None if dur_sum is None or dur_cnt is None or dur_cnt == 0
+            else (dur_sum / dur_cnt) * 1000.0
+        ),
+        "authz_checks_per_s": None if dur_cnt is None else dur_cnt / secs,
+    }
 
 
 def openfga_cache(prom: str, d: str, secs: int, b: int) -> dict[str, Any]:

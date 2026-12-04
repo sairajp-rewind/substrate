@@ -562,7 +562,7 @@ func TestNewOpenFGAServer_CheckCache(t *testing.T) {
 			t.Fatalf("NewOpenFGAServer(%s) failed: %v", ttl, err)
 		}
 		t.Cleanup(fgaSrv.Close)
-		authorizer, policyManager, err := New(ctx, pool, fgaSrv, nil, testSystemPrincipals())
+		authorizer, policyManager, err := New(ctx, pool, fgaSrv, nil, testSystemPrincipals(), noop.Meter{})
 		if err != nil {
 			t.Fatalf("authz.New failed: %v", err)
 		}

@@ -146,7 +146,7 @@ func New(t *testing.T, opts ...Option) *Harness {
 		IngressRouterSPIFFEID:    installdefaults.RouterSPIFFEID(ns),
 		AteletSPIFFEID:           installdefaults.AteletSPIFFEID(ns),
 		APIServerSidecarSPIFFEID: installdefaults.APIServerSPIFFEID(ns),
-	})
+	}, noop.Meter{})
 	if err != nil {
 		t.Fatalf("initializing authorization: %v", err)
 	}

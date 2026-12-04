@@ -128,6 +128,17 @@ class SummarizeTest(unittest.TestCase):
         self.assertAlmostEqual(got["openfga_tuples_cache_lookups_per_s"], 2000 / 145)
         self.assertAlmostEqual(got["openfga_cache_items"], 4200.0)
 
+    def test_authz_check_duration_metrics(self):
+        got = self.summarize([
+            ("ate_authz_check_duration_seconds_bucket", value(0.0025)),
+            ("ate_authz_check_duration_seconds_sum", value(3.0)),
+            ("ate_authz_check_duration_seconds_count", value(1500)),
+        ])
+        for stat in ("p50", "p90", "p95", "p99"):
+            self.assertAlmostEqual(got[f"authz_check_{stat}_ms"], 2.5)
+        self.assertAlmostEqual(got["authz_check_mean_ms"], 2.0)
+        self.assertAlmostEqual(got["authz_checks_per_s"], 1500 / 145)
+
     def test_walwrite_waiters_come_from_their_own_query(self):
         got = self.summarize([('wait_event="WALWrite"', value(42)), ('wait_event_type="Lock"', value(3))])
         self.assertEqual(got["pg_walwrite_wait_conns"], 42.0)
