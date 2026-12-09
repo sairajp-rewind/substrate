@@ -1,0 +1,262 @@
+tests:
+  # --- Arm A: baseline (--pprof=off) ---
+  - name: glutton_10_users_pprof_off
+    type: locust
+    description: "Pprof investigation (baseline off): Glutton 10 users for 3m, gvisor"
+    targetCluster: dev
+    file: /app/tests/glutton.py
+    duration: 3m
+    users: 10
+    workerCount: 10
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+    flags:
+      - "--min-wait-time"
+      - "1.0"
+      - "--max-wait-time"
+      - "1.0"
+      - "--trace-probability"
+      - "0.5"
+  - name: durdir_256mb_10_users_pprof_off
+    type: locust
+    description: "Pprof investigation (baseline off): DurDir 256 MiB, 10 users for 5m, gvisor"
+    targetCluster: dev
+    file: /app/tests/durdir.py
+    duration: 5m
+    users: 10
+    workerCount: 10
+    workerWaitTimeout: "420"
+    actorMemory: "1Gi"
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+    flags:
+      - "--durdir-template"
+      - "glutton-durdir-full"
+      - "--spawn-rate"
+      - "10"
+      - "--resume-mode"
+      - "explicit"
+      - "--durdir-read-mode"
+      - "digest"
+      - "--durdir-file-size-bytes"
+      - "268435456"
+      - "--min-wait-time"
+      - "20.0"
+      - "--max-wait-time"
+      - "25.0"
+      - "--trace-probability"
+      - "0.002"
+
+  # --- Arm B: --pprof=on ---
+  - name: glutton_10_users_pprof_on
+    type: locust
+    description: "Pprof investigation (on): Glutton 10 users for 3m, gvisor"
+    targetCluster: dev
+    file: /app/tests/glutton.py
+    duration: 3m
+    users: 10
+    workerCount: 10
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+      - "--pprof=on"
+    flags:
+      - "--min-wait-time"
+      - "1.0"
+      - "--max-wait-time"
+      - "1.0"
+      - "--trace-probability"
+      - "0.5"
+    observers:
+      - name: control_plane_pprof
+        type: pprof
+        config:
+          namespace: ate-system
+          interval: 30s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+      - name: worker_pprof
+        type: pprof
+        config:
+          namespace: benchmark-workloads
+          label_selector: ate.dev/worker-pool
+          interval: 30s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+  - name: durdir_256mb_10_users_pprof_on
+    type: locust
+    description: "Pprof investigation (on): DurDir 256 MiB, 10 users for 5m, gvisor"
+    targetCluster: dev
+    file: /app/tests/durdir.py
+    duration: 5m
+    users: 10
+    workerCount: 10
+    workerWaitTimeout: "420"
+    actorMemory: "1Gi"
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+      - "--pprof=on"
+    flags:
+      - "--durdir-template"
+      - "glutton-durdir-full"
+      - "--spawn-rate"
+      - "10"
+      - "--resume-mode"
+      - "explicit"
+      - "--durdir-read-mode"
+      - "digest"
+      - "--durdir-file-size-bytes"
+      - "268435456"
+      - "--min-wait-time"
+      - "20.0"
+      - "--max-wait-time"
+      - "25.0"
+      - "--trace-probability"
+      - "0.002"
+    observers:
+      - name: control_plane_pprof
+        type: pprof
+        config:
+          namespace: ate-system
+          interval: 30s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+      - name: worker_pprof
+        type: pprof
+        config:
+          namespace: benchmark-workloads
+          label_selector: ate.dev/worker-pool
+          interval: 30s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+
+  # --- Arm C: --pprof=contention (default mutex=10, block=1ms) ---
+  - name: glutton_10_users_pprof_contention
+    type: locust
+    description: "Pprof investigation (contention): Glutton 10 users for 3m, gvisor"
+    targetCluster: dev
+    file: /app/tests/glutton.py
+    duration: 3m
+    users: 10
+    workerCount: 10
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+      - "--pprof=contention"
+    flags:
+      - "--min-wait-time"
+      - "1.0"
+      - "--max-wait-time"
+      - "1.0"
+      - "--trace-probability"
+      - "0.5"
+    observers:
+      - name: control_plane_pprof
+        type: pprof
+        config:
+          namespace: ate-system
+          interval: 30s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+            - mutex
+            - block
+            - threadcreate
+      - name: worker_pprof
+        type: pprof
+        config:
+          namespace: benchmark-workloads
+          label_selector: ate.dev/worker-pool
+          interval: 30s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+            - mutex
+            - block
+            - threadcreate
+  - name: durdir_256mb_10_users_pprof_contention
+    type: locust
+    description: "Pprof investigation (contention): DurDir 256 MiB, 10 users for 5m, gvisor"
+    targetCluster: dev
+    file: /app/tests/durdir.py
+    duration: 5m
+    users: 10
+    workerCount: 10
+    workerWaitTimeout: "420"
+    actorMemory: "1Gi"
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+      - "--pprof=contention"
+    flags:
+      - "--durdir-template"
+      - "glutton-durdir-full"
+      - "--spawn-rate"
+      - "10"
+      - "--resume-mode"
+      - "explicit"
+      - "--durdir-read-mode"
+      - "digest"
+      - "--durdir-file-size-bytes"
+      - "268435456"
+      - "--min-wait-time"
+      - "20.0"
+      - "--max-wait-time"
+      - "25.0"
+      - "--trace-probability"
+      - "0.002"
+    observers:
+      - name: control_plane_pprof
+        type: pprof
+        config:
+          namespace: ate-system
+          interval: 30s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+            - mutex
+            - block
+            - threadcreate
+      - name: worker_pprof
+        type: pprof
+        config:
+          namespace: benchmark-workloads
+          label_selector: ate.dev/worker-pool
+          interval: 30s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+            - mutex
+            - block
+            - threadcreate
