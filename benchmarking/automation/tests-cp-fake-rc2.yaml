@@ -1,0 +1,134 @@
+tests:
+  # --- Arm A: baseline (--pprof=off) ---
+  - name: ateapi_cold_resume_pause_fake_1x8cpu_size10_pprof_off
+    type: locust
+    description: "Pprof investigation (baseline off): ate-api-server cold resume on fake data plane, 1x8 CPU, size10 Postgres, ladder 750-2500/s"
+    targetCluster: dev
+    file: /app/tests/resumepaused.py,/app/shapes/ladder_shape.py
+    duration: 23m
+    users: 3000
+    workerCount: 200
+    actorCPU: "5m"
+    actorMemory: "5Mi"
+    runnerCpu: "8"
+    runnerMemory: "2Gi"
+    isolate:
+      delay: 150ms
+    ateArgs:
+      - "--cluster-size=size10"
+      - "--cordon-system-infra-components"
+      - "--rollout-timeout"
+      - "300s"
+    controlPlane:
+      apiServer:
+        replicas: 1
+        cpu: 8
+        memory: 4Gi
+        poolMaxConns: 64
+      postgres:
+        args:
+          - track_wal_io_timing=on
+    flags:
+      - "--ladder-spawn-rate"
+      - "3000"
+      - "--ladder"
+      - "3000:3m@750,3000:3m@1000,3000:3m@1250,3000:3m@1500,3000:3m@1750,3000:3m@2000,3000:3m@2500"
+
+  # --- Arm B: --pprof=on ---
+  - name: ateapi_cold_resume_pause_fake_1x8cpu_size10_pprof_on
+    type: locust
+    description: "Pprof investigation (on): ate-api-server cold resume on fake data plane, 1x8 CPU, size10 Postgres, ladder 750-2500/s"
+    targetCluster: dev
+    file: /app/tests/resumepaused.py,/app/shapes/ladder_shape.py
+    duration: 23m
+    users: 3000
+    workerCount: 200
+    actorCPU: "5m"
+    actorMemory: "5Mi"
+    runnerCpu: "8"
+    runnerMemory: "2Gi"
+    isolate:
+      delay: 150ms
+    ateArgs:
+      - "--cluster-size=size10"
+      - "--cordon-system-infra-components"
+      - "--rollout-timeout"
+      - "300s"
+      - "--pprof=on"
+    controlPlane:
+      apiServer:
+        replicas: 1
+        cpu: 8
+        memory: 4Gi
+        poolMaxConns: 64
+      postgres:
+        args:
+          - track_wal_io_timing=on
+    flags:
+      - "--ladder-spawn-rate"
+      - "3000"
+      - "--ladder"
+      - "3000:3m@750,3000:3m@1000,3000:3m@1250,3000:3m@1500,3000:3m@1750,3000:3m@2000,3000:3m@2500"
+    observers:
+      - name: control_plane_pprof
+        type: pprof
+        config:
+          namespace: ate-system
+          interval: 30s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+
+  # --- Arm C: --pprof=contention (default mutex=10, block=1ms) ---
+  - name: ateapi_cold_resume_pause_fake_1x8cpu_size10_pprof_contention
+    type: locust
+    description: "Pprof investigation (contention): ate-api-server cold resume on fake data plane, 1x8 CPU, size10 Postgres, ladder 750-2500/s"
+    targetCluster: dev
+    file: /app/tests/resumepaused.py,/app/shapes/ladder_shape.py
+    duration: 23m
+    users: 3000
+    workerCount: 200
+    actorCPU: "5m"
+    actorMemory: "5Mi"
+    runnerCpu: "8"
+    runnerMemory: "2Gi"
+    isolate:
+      delay: 150ms
+    ateArgs:
+      - "--cluster-size=size10"
+      - "--cordon-system-infra-components"
+      - "--rollout-timeout"
+      - "300s"
+      - "--pprof=contention"
+    controlPlane:
+      apiServer:
+        replicas: 1
+        cpu: 8
+        memory: 4Gi
+        poolMaxConns: 64
+      postgres:
+        args:
+          - track_wal_io_timing=on
+    flags:
+      - "--ladder-spawn-rate"
+      - "3000"
+      - "--ladder"
+      - "3000:3m@750,3000:3m@1000,3000:3m@1250,3000:3m@1500,3000:3m@1750,3000:3m@2000,3000:3m@2500"
+    observers:
+      - name: control_plane_pprof
+        type: pprof
+        config:
+          namespace: ate-system
+          interval: 30s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+            - mutex
+            - block
+            - threadcreate

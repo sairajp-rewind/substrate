@@ -1,0 +1,301 @@
+tests:
+  # --- Arm A: baseline (--pprof=off) ---
+  - name: lpa_100_users_pprof_off_uvm
+    type: locust
+    description: "Pprof investigation (baseline off): LPA (personal-assistant-light) 100 users on 30 workers for 8m, microvm"
+    targetCluster: dev
+    sandboxClass: microvm
+    file: /app/tests/agentsession.py
+    duration: 8m
+    users: 100
+    workerCount: 30
+    actorCPU: "250m"
+    actorMemory: "256Mi"
+    workerWaitTimeout: "500"
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+    flags:
+      - "--agentsession-script"
+      - "personal-assistant-light"
+      - "--agentsession-think-scale"
+      - "0.02"
+      - "--resume-mode"
+      - "explicit"
+      - "--spawn-rate"
+      - "30"
+      - "--trace-probability"
+      - "0.002"
+  - name: m1_density_512mi_pprof_off_uvm
+    type: locust
+    description: "Pprof investigation (baseline off): M1 Density (suspend) 500 x 512Mi actors on 60 workers for 5m, microvm"
+    targetCluster: dev
+    sandboxClass: microvm
+    file: /app/tests/glutton.py
+    duration: 5m
+    users: 50
+    workerCount: 60
+    workerWaitTimeout: 600
+    actorMemory: "1Gi"
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+    flags:
+      - "--lifecycle-mode"
+      - "sync"
+      - "--actors-per-user"
+      - "10"
+      - "--trace-probability"
+      - "0.05"
+      - "--mem-target"
+      - "512Mi"
+      - "--mem-churn"
+      - "64Mi"
+      - "--mem-read"
+      - "all"
+      - "--min-live-time"
+      - "1.0"
+      - "--max-live-time"
+      - "1.0"
+      - "--min-wait-time"
+      - "0.0"
+      - "--max-wait-time"
+      - "0.2"
+
+  # --- Arm B: --pprof=on ---
+  - name: lpa_100_users_pprof_on_uvm
+    type: locust
+    description: "Pprof investigation (on): LPA (personal-assistant-light) 100 users on 30 workers for 8m, microvm"
+    targetCluster: dev
+    sandboxClass: microvm
+    file: /app/tests/agentsession.py
+    duration: 8m
+    users: 100
+    workerCount: 30
+    actorCPU: "250m"
+    actorMemory: "256Mi"
+    workerWaitTimeout: "500"
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+      - "--pprof=on"
+    flags:
+      - "--agentsession-script"
+      - "personal-assistant-light"
+      - "--agentsession-think-scale"
+      - "0.02"
+      - "--resume-mode"
+      - "explicit"
+      - "--spawn-rate"
+      - "30"
+      - "--trace-probability"
+      - "0.002"
+    observers:
+      - name: control_plane_pprof
+        type: pprof
+        config:
+          namespace: ate-system
+          interval: 60s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+      - name: worker_pprof
+        type: pprof
+        config:
+          namespace: benchmark-workloads
+          label_selector: ate.dev/worker-pool
+          interval: 60s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+  - name: m1_density_512mi_pprof_on_uvm
+    type: locust
+    description: "Pprof investigation (on): M1 Density (suspend) 500 x 512Mi actors on 60 workers for 5m, microvm"
+    targetCluster: dev
+    sandboxClass: microvm
+    file: /app/tests/glutton.py
+    duration: 5m
+    users: 50
+    workerCount: 60
+    workerWaitTimeout: 600
+    actorMemory: "1Gi"
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+      - "--pprof=on"
+    flags:
+      - "--lifecycle-mode"
+      - "sync"
+      - "--actors-per-user"
+      - "10"
+      - "--trace-probability"
+      - "0.05"
+      - "--mem-target"
+      - "512Mi"
+      - "--mem-churn"
+      - "64Mi"
+      - "--mem-read"
+      - "all"
+      - "--min-live-time"
+      - "1.0"
+      - "--max-live-time"
+      - "1.0"
+      - "--min-wait-time"
+      - "0.0"
+      - "--max-wait-time"
+      - "0.2"
+    observers:
+      - name: control_plane_pprof
+        type: pprof
+        config:
+          namespace: ate-system
+          interval: 60s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+      - name: worker_pprof
+        type: pprof
+        config:
+          namespace: benchmark-workloads
+          label_selector: ate.dev/worker-pool
+          interval: 90s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+
+  # --- Arm C: --pprof=contention (default mutex=10, block=1ms) ---
+  - name: lpa_100_users_pprof_contention_uvm
+    type: locust
+    description: "Pprof investigation (contention): LPA (personal-assistant-light) 100 users on 30 workers for 8m, microvm"
+    targetCluster: dev
+    sandboxClass: microvm
+    file: /app/tests/agentsession.py
+    duration: 8m
+    users: 100
+    workerCount: 30
+    actorCPU: "250m"
+    actorMemory: "256Mi"
+    workerWaitTimeout: "500"
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+      - "--pprof=contention"
+    flags:
+      - "--agentsession-script"
+      - "personal-assistant-light"
+      - "--agentsession-think-scale"
+      - "0.02"
+      - "--resume-mode"
+      - "explicit"
+      - "--spawn-rate"
+      - "30"
+      - "--trace-probability"
+      - "0.002"
+    observers:
+      - name: control_plane_pprof
+        type: pprof
+        config:
+          namespace: ate-system
+          interval: 60s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+            - mutex
+            - block
+            - threadcreate
+      - name: worker_pprof
+        type: pprof
+        config:
+          namespace: benchmark-workloads
+          label_selector: ate.dev/worker-pool
+          interval: 60s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+            - mutex
+            - block
+            - threadcreate
+  - name: m1_density_512mi_pprof_contention_uvm
+    type: locust
+    description: "Pprof investigation (contention): M1 Density (suspend) 500 x 512Mi actors on 60 workers for 5m, microvm"
+    targetCluster: dev
+    sandboxClass: microvm
+    file: /app/tests/glutton.py
+    duration: 5m
+    users: 50
+    workerCount: 60
+    workerWaitTimeout: 600
+    actorMemory: "1Gi"
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+      - "--pprof=contention"
+    flags:
+      - "--lifecycle-mode"
+      - "sync"
+      - "--actors-per-user"
+      - "10"
+      - "--trace-probability"
+      - "0.05"
+      - "--mem-target"
+      - "512Mi"
+      - "--mem-churn"
+      - "64Mi"
+      - "--mem-read"
+      - "all"
+      - "--min-live-time"
+      - "1.0"
+      - "--max-live-time"
+      - "1.0"
+      - "--min-wait-time"
+      - "0.0"
+      - "--max-wait-time"
+      - "0.2"
+    observers:
+      - name: control_plane_pprof
+        type: pprof
+        config:
+          namespace: ate-system
+          interval: 60s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+            - mutex
+            - block
+            - threadcreate
+      - name: worker_pprof
+        type: pprof
+        config:
+          namespace: benchmark-workloads
+          label_selector: ate.dev/worker-pool
+          interval: 90s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+            - mutex
+            - block
+            - threadcreate
