@@ -17,7 +17,6 @@ package atepg
 import (
 	"context"
 	"errors"
-	"slices"
 	"sync"
 	"testing"
 
@@ -160,30 +159,6 @@ func TestAtespaceAccessPolicy_LifecycleAndCascade(t *testing.T) {
 	}
 }
 
-// globalTuples returns the stored OpenFGA tuples on global:root as
-// "relation user" strings, read straight from the tuple table.
-func globalTuples(t *testing.T, p *Persistence) []string {
-	t.Helper()
-	rows, err := p.pool.Query(t.Context(), `SELECT relation, _user FROM tuple WHERE object_type = 'global' AND object_id = 'root'`)
-	if err != nil {
-		t.Fatalf("reading tuples: %v", err)
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var relation, user string
-		if err := rows.Scan(&relation, &user); err != nil {
-			t.Fatalf("scanning tuple: %v", err)
-		}
-		out = append(out, relation+" "+user)
-	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("reading tuples: %v", err)
-	}
-	slices.Sort(out)
-	return out
-}
-
 // TestGlobalAccessPolicy_UpdateIsAtomic checks that the policy row and its
 // OpenFGA tuples commit or roll back together.
 func TestGlobalAccessPolicy_UpdateIsAtomic(t *testing.T) {
@@ -198,7 +173,7 @@ func TestGlobalAccessPolicy_UpdateIsAtomic(t *testing.T) {
 		t.Fatalf("CreateGlobalAccessPolicy failed: %v", err)
 	}
 	wantTuples := []string{"owner user:alice"}
-	if diff := cmp.Diff(wantTuples, globalTuples(t, p)); diff != "" {
+	if diff := cmp.Diff(wantTuples, objectTuples(t, p, "global", "root")); diff != "" {
 		t.Fatalf("tuples after create (-want +got):\n%s", diff)
 	}
 	pre := store.Precondition{UID: created.GetMetadata().GetUid(), Version: created.GetMetadata().GetVersion()}
@@ -220,8 +195,30 @@ func TestGlobalAccessPolicy_UpdateIsAtomic(t *testing.T) {
 		if diff := cmp.Diff(created, got, protocmp.Transform()); diff != "" {
 			t.Errorf("policy row changed by failed update (-want +got):\n%s", diff)
 		}
-		if diff := cmp.Diff(wantTuples, globalTuples(t, p)); diff != "" {
+		if diff := cmp.Diff(wantTuples, objectTuples(t, p, "global", "root")); diff != "" {
 			t.Errorf("tuples changed by failed update (-want +got):\n%s", diff)
+		}
+	})
+
+	t.Run("tuple trigger failure rolls back policy update", func(t *testing.T) {
+		withFailingTupleWrite(t, p, func() {
+			_, err := p.UpdateGlobalAccessPolicy(ctx, pre, func(ap *ateapi.AccessPolicy) error {
+				ap.Bindings = []*ateapi.Binding{{Role: authz.RoleViewer, Members: []string{"user:bob"}}}
+				return nil
+			})
+			if err == nil {
+				t.Fatal("UpdateGlobalAccessPolicy under failing tuple trigger succeeded, want error")
+			}
+		})
+		got, err := p.GetGlobalAccessPolicy(ctx)
+		if err != nil {
+			t.Fatalf("GetGlobalAccessPolicy failed: %v", err)
+		}
+		if diff := cmp.Diff(created, got, protocmp.Transform()); diff != "" {
+			t.Errorf("policy row changed after trigger failure (-want +got):\n%s", diff)
+		}
+		if diff := cmp.Diff(wantTuples, objectTuples(t, p, "global", "root")); diff != "" {
+			t.Errorf("tuples changed after trigger failure (-want +got):\n%s", diff)
 		}
 	})
 
@@ -261,7 +258,7 @@ func TestGlobalAccessPolicy_UpdateIsAtomic(t *testing.T) {
 			t.Errorf("version = %d, want %d", got.GetMetadata().GetVersion(), pre.Version+1)
 		}
 		want := []string{"owner " + got.GetBindings()[0].GetMembers()[0]}
-		if diff := cmp.Diff(want, globalTuples(t, p)); diff != "" {
+		if diff := cmp.Diff(want, objectTuples(t, p, "global", "root")); diff != "" {
 			t.Errorf("tuples do not match the committed row (-row +tuples):\n%s", diff)
 		}
 	})

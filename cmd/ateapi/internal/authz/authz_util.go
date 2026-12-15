@@ -92,6 +92,8 @@ const (
 	RelationCanCreateReferencePolicy     = "can_create_reference_policy"
 	RelationCanUpdateReferencePolicy     = "can_update_reference_policy"
 	RelationCanDeleteReferencePolicy     = "can_delete_reference_policy"
+	RelationParentGlobal                 = "parent_global"
+	RelationParentAtespace               = "parent_atespace"
 
 	// maxTuplesPerWrite is OpenFGA's default maximum number of tuples allowed in a single Write request.
 	maxTuplesPerWrite = 100
