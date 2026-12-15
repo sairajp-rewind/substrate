@@ -323,15 +323,15 @@ func TestGetActor(t *testing.T) {
 	}
 }
 
-// Getting an actor that doesn't exist fails with NOT_FOUND.
+// Getting an actor that doesn't exist fails with PERMISSION_DENIED.
 func TestGetActor_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
 
 	_, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: &ateapi.ObjectRef{Atespace: as, Name: "actor-missing"}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("GetActor of a missing actor = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActor of a missing actor = %v, want PermissionDenied", err)
 	}
 }
 
@@ -473,7 +473,7 @@ func TestUpdateActor(t *testing.T) {
 	}
 }
 
-// Updating an actor that doesn't exist fails with NOT_FOUND.
+// Updating an actor that doesn't exist fails with PERMISSION_DENIED.
 func TestUpdateActor_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -486,8 +486,8 @@ func TestUpdateActor_NotFound(t *testing.T) {
 		Metadata:      &ateapi.ResourceMetadata{Atespace: as, Name: "actor-missing", Uid: foreignUID, Version: 1},
 		ActorTemplate: &ateapi.ObjectRef{Atespace: as, Name: tmpl.GetMetadata().GetName()},
 	}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("UpdateActor of a missing actor = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("UpdateActor of a missing actor = %v, want PermissionDenied", err)
 	}
 }
 
@@ -550,7 +550,8 @@ func TestUpdateActor_ValidationError(t *testing.T) {
 }
 
 // Deletes a suspended actor. The response is the actor as read before the
-// delete, marked DELETING, and a later Get fails with NOT_FOUND.
+// delete, marked DELETING. A later Get fails with PERMISSION_DENIED and
+// ListActors returns empty.
 func TestDeleteActor(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -574,20 +575,27 @@ func TestDeleteActor(t *testing.T) {
 	if deleted.GetMetadata().GetDeleteTime() == nil {
 		t.Error("DeleteActor response has no delete_time")
 	}
-	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetActor after delete = %v, want NotFound", err)
+	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActor after delete = %v, want PermissionDenied", err)
+	}
+	listed, err := h.Control.ListActors(t.Context(), &ateapi.ListActorsRequest{Atespace: as})
+	if err != nil {
+		t.Fatalf("ListActors: %v", err)
+	}
+	if diff := cmp.Diff(&ateapi.ListActorsResponse{}, listed, protocmp.Transform()); diff != "" {
+		t.Errorf("actors after delete (-want +got):\n%s", diff)
 	}
 }
 
-// Deleting an actor that doesn't exist fails with NOT_FOUND.
+// Deleting an actor that doesn't exist fails with PERMISSION_DENIED.
 func TestDeleteActor_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
 
 	_, err := h.Control.DeleteActor(t.Context(), &ateapi.DeleteActorRequest{Actor: &ateapi.ObjectRef{Atespace: as, Name: "actor-missing"}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("DeleteActor of a missing actor = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("DeleteActor of a missing actor = %v, want PermissionDenied", err)
 	}
 }
 
@@ -645,10 +653,11 @@ func TestDeleteActor_ValidationError(t *testing.T) {
 // Deletes a running actor that holds a snapshot of its own: it was suspended
 // once and resumed again. The response is the actor as read before the delete,
 // marked DELETING, with no worker assignment, no assigned node, and its
-// snapshot no longer local to the node. A later Get fails with NOT_FOUND. The
-// atelet received exactly one Terminate and runs no sandbox. The worker is left
-// with no allocation and no assignments. Object storage no longer holds the
-// actor's snapshot. The resume retries while ate-api catches up.
+// snapshot no longer local to the node. A later Get fails with
+// PERMISSION_DENIED. The atelet received exactly one Terminate and runs no
+// sandbox. The worker is left with no allocation and no assignments. Object
+// storage no longer holds the actor's snapshot. The resume retries while
+// ate-api catches up.
 func TestDeleteActor_Running(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -683,8 +692,8 @@ func TestDeleteActor_Running(t *testing.T) {
 	if diff := cmp.Diff(want, deleted, protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreDeleteTime); diff != "" {
 		t.Errorf("DeleteActor response (-want +got):\n%s", diff)
 	}
-	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetActor after delete = %v, want NotFound", err)
+	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActor after delete = %v, want PermissionDenied", err)
 	}
 	assertCalls(t, rec, harness.AteletTerminate)
 	if diff := cmp.Diff([]harness.Sandbox{}, node.Atelet.Sandboxes()); diff != "" {
@@ -709,8 +718,8 @@ func TestDeleteActor_Running(t *testing.T) {
 }
 
 // Deletes a crashed actor. The response is the actor as read before the
-// delete, marked DELETING, and a later Get fails with NOT_FOUND. The atelet
-// received exactly one Terminate, naming no worker.
+// delete, marked DELETING, and a later Get fails with PERMISSION_DENIED. The
+// atelet received exactly one Terminate, naming no worker.
 func TestDeleteActor_Crashed(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -732,8 +741,8 @@ func TestDeleteActor_Crashed(t *testing.T) {
 	if diff := cmp.Diff(want, deleted, protocmp.Transform(), ignoreVersion, ignoreUpdateTime, ignoreDeleteTime); diff != "" {
 		t.Errorf("DeleteActor response (-want +got):\n%s", diff)
 	}
-	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetActor after delete = %v, want NotFound", err)
+	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActor after delete = %v, want PermissionDenied", err)
 	}
 	if got := onlyCall[*ateletpb.TerminateRequest](t, rec).GetWorkerPodUid(); got != "" {
 		t.Errorf("Terminate names worker %q, want none", got)
@@ -772,7 +781,7 @@ func TestDeleteActor_SourceOfTag(t *testing.T) {
 // Deletes a running actor while the atelet fails the Terminate. The request
 // fails with INTERNAL, and the actor becomes DELETING on its worker. Resuming
 // it fails with FAILED_PRECONDITION and leaves it unchanged. Deleting it again
-// succeeds (OK), and a later Get fails with NOT_FOUND.
+// succeeds (OK), and a later Get fails with PERMISSION_DENIED.
 func TestDeleteActor_TerminateFails(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -808,8 +817,8 @@ func TestDeleteActor_TerminateFails(t *testing.T) {
 	if _, err := h.Control.DeleteActor(t.Context(), &ateapi.DeleteActorRequest{Actor: ref}); err != nil {
 		t.Fatalf("DeleteActor retry: %v", err)
 	}
-	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetActor after delete = %v, want NotFound", err)
+	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActor after delete = %v, want PermissionDenied", err)
 	}
 }
 
@@ -817,8 +826,8 @@ func TestDeleteActor_TerminateFails(t *testing.T) {
 // Terminate. The request fails with INTERNAL, and the actor becomes DELETING.
 // The volume plugin still holds the volume, detached, and the atespace still
 // has its ExternalVolume. Deleting the actor again succeeds (OK), a later Get
-// fails with NOT_FOUND, the volume plugin holds no volumes, and the atespace
-// has no ExternalVolumes.
+// fails with PERMISSION_DENIED, the volume plugin holds no volumes, and the
+// atespace has no ExternalVolumes.
 func TestDeleteActor_TerminateFailsWithVolume(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t, harness.WithPreviewClient(), harness.WithPreviewServer(preview.GateExternalVolumes))
@@ -850,8 +859,8 @@ func TestDeleteActor_TerminateFailsWithVolume(t *testing.T) {
 	if _, err := h.Control.DeleteActor(t.Context(), &ateapi.DeleteActorRequest{Actor: ref}); err != nil {
 		t.Fatalf("DeleteActor retry: %v", err)
 	}
-	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetActor after delete = %v, want NotFound", err)
+	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActor after delete = %v, want PermissionDenied", err)
 	}
 	if diff := cmp.Diff([]harness.Volume{}, h.Volumes.List()); diff != "" {
 		t.Errorf("volumes after delete (-want +got):\n%s", diff)
@@ -863,7 +872,7 @@ func TestDeleteActor_TerminateFailsWithVolume(t *testing.T) {
 
 // Deletes an actor with an external volume left SUSPENDING by a suspend whose
 // ControllerUnpublishVolume failed. The request succeeds (OK), a later Get
-// fails with NOT_FOUND, and the volume plugin holds no volumes.
+// fails with PERMISSION_DENIED, and the volume plugin holds no volumes.
 func TestDeleteActor_AfterVolumeDetachFails(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t, harness.WithPreviewClient(), harness.WithPreviewServer(preview.GateExternalVolumes))
@@ -882,8 +891,8 @@ func TestDeleteActor_AfterVolumeDetachFails(t *testing.T) {
 	if _, err := h.Control.DeleteActor(t.Context(), &ateapi.DeleteActorRequest{Actor: ref}); err != nil {
 		t.Fatalf("DeleteActor: %v", err)
 	}
-	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetActor after delete = %v, want NotFound", err)
+	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActor after delete = %v, want PermissionDenied", err)
 	}
 	if diff := cmp.Diff([]harness.Volume{}, h.Volumes.List()); diff != "" {
 		t.Errorf("volumes after delete (-want +got):\n%s", diff)
@@ -894,7 +903,7 @@ func TestDeleteActor_AfterVolumeDetachFails(t *testing.T) {
 // fails DeleteVolume for the first. The request fails with INTERNAL, and the
 // actor becomes DELETING. The plugin still holds the first volume and has
 // deleted the second. Deleting it again succeeds (OK), a later Get fails with
-// NOT_FOUND, and the volume plugin holds no volumes.
+// PERMISSION_DENIED, and the volume plugin holds no volumes.
 //
 // TODO: The request should fail with UNAVAILABLE when the volume plugin is
 // unavailable, so callers retry it.
@@ -927,8 +936,8 @@ func TestDeleteActor_VolumeDeleteFails(t *testing.T) {
 	if _, err := h.Control.DeleteActor(t.Context(), &ateapi.DeleteActorRequest{Actor: ref}); err != nil {
 		t.Fatalf("DeleteActor retry: %v", err)
 	}
-	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetActor after delete = %v, want NotFound", err)
+	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActor after delete = %v, want PermissionDenied", err)
 	}
 	if diff := cmp.Diff([]harness.Volume{}, h.Volumes.List()); diff != "" {
 		t.Errorf("volumes after delete (-want +got):\n%s", diff)
@@ -1088,15 +1097,15 @@ func TestResumeActor(t *testing.T) {
 	}
 }
 
-// Resuming an actor that doesn't exist fails with NOT_FOUND.
+// Resuming an actor that doesn't exist fails with PERMISSION_DENIED.
 func TestResumeActor_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
 
 	_, err := h.Control.ResumeActor(t.Context(), &ateapi.ResumeActorRequest{Actor: &ateapi.ObjectRef{Atespace: as, Name: "actor-missing"}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("ResumeActor of a missing actor = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("ResumeActor of a missing actor = %v, want PermissionDenied", err)
 	}
 }
 
@@ -2271,15 +2280,15 @@ func TestResumeActor_GoldenSnapshotMissing(t *testing.T) {
 	checkCrashMessage(t, crashed, "atelet Restore")
 }
 
-// Suspending an actor that doesn't exist fails with NOT_FOUND.
+// Suspending an actor that doesn't exist fails with PERMISSION_DENIED.
 func TestSuspendActor_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
 
 	_, err := h.Control.SuspendActor(t.Context(), &ateapi.SuspendActorRequest{Actor: &ateapi.ObjectRef{Atespace: as, Name: "actor-missing"}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("SuspendActor of a missing actor = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("SuspendActor of a missing actor = %v, want PermissionDenied", err)
 	}
 }
 
@@ -2927,15 +2936,15 @@ func TestRevertActor_TerminateFails(t *testing.T) {
 	}
 }
 
-// Reverting an actor that doesn't exist fails with NOT_FOUND.
+// Reverting an actor that doesn't exist fails with PERMISSION_DENIED.
 func TestRevertActor_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
 
 	_, err := h.Control.RevertActor(t.Context(), &ateapi.RevertActorRequest{Actor: &ateapi.ObjectRef{Atespace: as, Name: "actor-missing"}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("RevertActor of a missing actor = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("RevertActor of a missing actor = %v, want PermissionDenied", err)
 	}
 }
 
@@ -2976,7 +2985,7 @@ func TestRevertActor_WrongState(t *testing.T) {
 	}
 }
 
-// Minting a JWT for an actor that doesn't exist fails with NOT_FOUND.
+// Minting a JWT for an actor that doesn't exist fails with PERMISSION_DENIED.
 func TestMintActorJwt_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -2987,8 +2996,8 @@ func TestMintActorJwt_NotFound(t *testing.T) {
 		Audiences:         []string{"https://audience.example"},
 		ExpirationSeconds: 600,
 	})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("MintActorJwt for a missing actor = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("MintActorJwt for a missing actor = %v, want PermissionDenied", err)
 	}
 }
 
@@ -3140,8 +3149,8 @@ func TestCreateActor_FromTagInAnotherAtespace(t *testing.T) {
 	if status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("CreateActor from an unpublished tag = %v, want FailedPrecondition", err)
 	}
-	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: harness.ActorRef(spec)}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetActor after a refused create = %v, want NotFound", err)
+	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: harness.ActorRef(spec)}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActor after a refused create = %v, want PermissionDenied", err)
 	}
 
 	toUpdate := mutated(tag, func(tg *ateapi.Tag) {
@@ -4169,8 +4178,8 @@ func TestActorLifecycle_DeleteExternalVolumeClassAfterProvisioning(t *testing.T)
 	if _, err := h.Control.DeleteActor(t.Context(), &ateapi.DeleteActorRequest{Actor: ref}); err != nil {
 		t.Fatalf("DeleteActor after ExternalVolumeClass delete: %v", err)
 	}
-	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetActor after delete = %v, want NotFound", err)
+	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: ref}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActor after delete = %v, want PermissionDenied", err)
 	}
 	if diff := cmp.Diff([]harness.Volume{}, h.Volumes.List()); diff != "" {
 		t.Errorf("volumes after delete (-want +got):\n%s", diff)

@@ -102,6 +102,7 @@ func TestCreateActorEgressPolicy_ValidationError(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
+	actor := egressPolicyActor(h, as)
 
 	for _, tc := range []struct {
 		name   string
@@ -119,7 +120,7 @@ func TestCreateActorEgressPolicy_ValidationError(t *testing.T) {
 		{
 			name: "a policy in another atespace than its actor",
 			req: &ateapi.CreateActorEgressPolicyRequest{
-				Actor:        &ateapi.ObjectRef{Atespace: as, Name: "actor-a"},
+				Actor:        actor,
 				EgressPolicy: egressPolicySpec("team-b"),
 			},
 			prefix: "egress_policy.metadata.atespace: Invalid value",
@@ -130,7 +131,7 @@ func TestCreateActorEgressPolicy_ValidationError(t *testing.T) {
 		{
 			name: "an https rule that ties with an http rule once it defaults to port 443",
 			req: &ateapi.CreateActorEgressPolicyRequest{
-				Actor: &ateapi.ObjectRef{Atespace: as, Name: "actor-a"},
+				Actor: actor,
 				EgressPolicy: mutated(egressPolicySpec(as), func(p *ateapi.EgressPolicy) {
 					p.Rules = []*ateapi.EgressRule{
 						{Http: &ateapi.HttpRule{Hostnames: []string{"api.example.com"}, Ports: &ateapi.Ports{Numbers: []int32{443}}}},
@@ -154,7 +155,7 @@ func TestCreateActorEgressPolicy_ValidationError(t *testing.T) {
 }
 
 // Creating an egress policy for an actor that doesn't exist fails with
-// FAILED_PRECONDITION.
+// PERMISSION_DENIED.
 func TestCreateActorEgressPolicy_ActorNotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -164,8 +165,8 @@ func TestCreateActorEgressPolicy_ActorNotFound(t *testing.T) {
 		Actor:        &ateapi.ObjectRef{Atespace: as, Name: "actor-missing"},
 		EgressPolicy: egressPolicySpec(as),
 	})
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Errorf("CreateActorEgressPolicy for a missing actor = %v, want FailedPrecondition", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("CreateActorEgressPolicy for a missing actor = %v, want PermissionDenied", err)
 	}
 }
 
@@ -209,6 +210,7 @@ func TestGetActorEgressPolicy_ValidationError(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
+	actor := egressPolicyActor(h, as)
 
 	for _, tc := range []struct {
 		name   string
@@ -222,7 +224,7 @@ func TestGetActorEgressPolicy_ValidationError(t *testing.T) {
 		},
 		{
 			name:   `a policy named other than "default"`,
-			req:    &ateapi.GetActorEgressPolicyRequest{Name: "other", Actor: &ateapi.ObjectRef{Atespace: as, Name: "actor-a"}},
+			req:    &ateapi.GetActorEgressPolicyRequest{Name: "other", Actor: actor},
 			prefix: "name: Invalid value",
 		},
 	} {
@@ -239,8 +241,8 @@ func TestGetActorEgressPolicy_ValidationError(t *testing.T) {
 }
 
 // After an actor with an egress policy is deleted, getting its egress policy
-// fails with NOT_FOUND. An actor created again under the same name has no
-// egress policy either: getting it fails with NOT_FOUND.
+// fails with PERMISSION_DENIED. An actor created again under the same name has
+// no egress policy either: getting it fails with NOT_FOUND.
 func TestGetActorEgressPolicy_ActorDeleted(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -255,8 +257,8 @@ func TestGetActorEgressPolicy_ActorDeleted(t *testing.T) {
 		t.Fatalf("DeleteActor: %v", err)
 	}
 	_, err := h.Control.GetActorEgressPolicy(t.Context(), &ateapi.GetActorEgressPolicyRequest{Name: "default", Actor: actor})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("GetActorEgressPolicy of a deleted actor = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActorEgressPolicy of a deleted actor = %v, want PermissionDenied", err)
 	}
 
 	if _, err := h.Control.CreateActor(t.Context(), &ateapi.CreateActorRequest{Actor: &ateapi.Actor{
@@ -371,6 +373,7 @@ func TestUpdateActorEgressPolicy_ValidationError(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
+	actor := egressPolicyActor(h, as)
 
 	for _, tc := range []struct {
 		name   string
@@ -390,7 +393,7 @@ func TestUpdateActorEgressPolicy_ValidationError(t *testing.T) {
 		{
 			name: "a policy in another atespace than its actor",
 			req: &ateapi.UpdateActorEgressPolicyRequest{
-				Actor: &ateapi.ObjectRef{Atespace: as, Name: "actor-a"},
+				Actor: actor,
 				EgressPolicy: mutated(egressPolicySpec("team-b"), func(p *ateapi.EgressPolicy) {
 					p.Metadata.Uid, p.Metadata.Version = foreignUID, 1
 				}),
@@ -535,6 +538,7 @@ func TestDeleteActorEgressPolicy_ValidationError(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
+	actor := egressPolicyActor(h, as)
 
 	for _, tc := range []struct {
 		name   string
@@ -548,14 +552,14 @@ func TestDeleteActorEgressPolicy_ValidationError(t *testing.T) {
 		},
 		{
 			name:   `a policy named other than "default"`,
-			req:    &ateapi.DeleteActorEgressPolicyRequest{Name: "other", Actor: &ateapi.ObjectRef{Atespace: as, Name: "actor-a"}},
+			req:    &ateapi.DeleteActorEgressPolicyRequest{Name: "other", Actor: actor},
 			prefix: "name: Invalid value",
 		},
 		{
 			name: "a precondition uid that is not a UUID",
 			req: &ateapi.DeleteActorEgressPolicyRequest{
 				Name:    "default",
-				Actor:   &ateapi.ObjectRef{Atespace: as, Name: "actor-a"},
+				Actor:   actor,
 				Options: &ateapi.DeleteOptions{Uid: "not-a-uuid"},
 			},
 			prefix: "options.uid: Invalid value",

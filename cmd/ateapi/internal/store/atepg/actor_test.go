@@ -20,7 +20,9 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
 	"go.ate.dev/substrate/api/ateapi/v1"
+	"go.ate.dev/substrate/cmd/ateapi/internal/authz"
 	"go.ate.dev/substrate/cmd/ateapi/internal/store"
 	"go.ate.dev/substrate/internal/resources"
 )
@@ -163,4 +165,93 @@ func TestUpdateActor_DiscardsMetadataEdits(t *testing.T) {
 		func(ctx context.Context, s *Persistence) (*ateapi.Actor, error) {
 			return s.GetActor(ctx, ref)
 		})
+}
+
+func TestActor_StructuralTuples(t *testing.T) {
+	s := setupPostgresPersistence(t)
+	ctx := t.Context()
+	createTestAtespace(t, s, "team-a")
+
+	actor := &ateapi.Actor{
+		Metadata: &ateapi.ResourceMetadata{Atespace: "team-a", Name: "runner"},
+		Status:   &ateapi.ActorStatus{State: ateapi.ActorState_ACTOR_STATE_SUSPENDED},
+	}
+	created, err := s.CreateActor(ctx, actor)
+	if err != nil {
+		t.Fatalf("CreateActor failed: %v", err)
+	}
+	wantTuples := []string{authz.RelationParentAtespace + " " + authz.AtespaceObject("team-a")}
+	if diff := cmp.Diff(wantTuples, objectTuples(t, s, "actor", "team-a/runner")); diff != "" {
+		t.Fatalf("tuples after create (-want +got):\n%s", diff)
+	}
+
+	if _, err := s.CreateActor(ctx, actor); !errors.Is(err, store.ErrAlreadyExists) {
+		t.Fatalf("duplicate CreateActor = %v, want ErrAlreadyExists", err)
+	}
+	if diff := cmp.Diff(wantTuples, objectTuples(t, s, "actor", "team-a/runner")); diff != "" {
+		t.Errorf("tuples after duplicate create (-want +got):\n%s", diff)
+	}
+
+	missingActor := &ateapi.Actor{
+		Metadata: &ateapi.ResourceMetadata{Atespace: "missing-space", Name: "runner"},
+		Status:   &ateapi.ActorStatus{State: ateapi.ActorState_ACTOR_STATE_SUSPENDED},
+	}
+	if _, err := s.CreateActor(ctx, missingActor); !errors.Is(err, store.ErrFailedPrecondition) {
+		t.Fatalf("CreateActor in missing atespace = %v, want ErrFailedPrecondition", err)
+	}
+	if got := objectTuples(t, s, "actor", "missing-space/runner"); len(got) != 0 {
+		t.Errorf("tuples for missing-atespace actor = %v, want none", got)
+	}
+
+	ref := resources.ActorRefFromActor(created)
+	marked, err := s.MarkActorForDeletion(ctx, ref, store.PreconditionFrom(created), func(a *ateapi.Actor) error {
+		a.Status.State = ateapi.ActorState_ACTOR_STATE_DELETING
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("MarkActorForDeletion failed: %v", err)
+	}
+	if diff := cmp.Diff(wantTuples, objectTuples(t, s, "actor", "team-a/runner")); diff != "" {
+		t.Errorf("tuples after MarkActorForDeletion (-want +got):\n%s", diff)
+	}
+
+	if _, err := s.DeleteActor(ctx, ref, store.Precondition{UID: marked.GetMetadata().GetUid(), Version: marked.GetMetadata().GetVersion() + 1}); !errors.Is(err, store.ErrVersionConflict) {
+		t.Fatalf("wrong-version DeleteActor = %v, want ErrVersionConflict", err)
+	}
+	if diff := cmp.Diff(wantTuples, objectTuples(t, s, "actor", "team-a/runner")); diff != "" {
+		t.Errorf("tuples after wrong-version delete (-want +got):\n%s", diff)
+	}
+
+	withFailingTupleWrite(t, s, func() {
+		rollbackActor := &ateapi.Actor{
+			Metadata: &ateapi.ResourceMetadata{Atespace: "team-a", Name: "rollback-runner"},
+			Status:   &ateapi.ActorStatus{State: ateapi.ActorState_ACTOR_STATE_SUSPENDED},
+		}
+		if _, err := s.CreateActor(ctx, rollbackActor); err == nil {
+			t.Fatal("CreateActor under failing tuple trigger succeeded, want error")
+		}
+		if _, err := s.GetActor(ctx, resources.ActorRef{Atespace: "team-a", Name: "rollback-runner"}); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("GetActor after rolled-back create = %v, want ErrNotFound", err)
+		}
+		if got := objectTuples(t, s, "actor", "team-a/rollback-runner"); len(got) != 0 {
+			t.Errorf("tuples after rolled-back create = %v, want none", got)
+		}
+
+		if _, err := s.DeleteActor(ctx, ref, store.PreconditionFrom(marked)); err == nil {
+			t.Fatal("DeleteActor under failing tuple trigger succeeded, want error")
+		}
+		if _, err := s.GetActor(ctx, ref); err != nil {
+			t.Errorf("GetActor after rolled-back delete = %v, want intact actor", err)
+		}
+		if diff := cmp.Diff(wantTuples, objectTuples(t, s, "actor", "team-a/runner")); diff != "" {
+			t.Errorf("tuples after rolled-back delete (-want +got):\n%s", diff)
+		}
+	})
+
+	if _, err := s.DeleteActor(ctx, ref, store.PreconditionFrom(marked)); err != nil {
+		t.Fatalf("DeleteActor failed: %v", err)
+	}
+	if got := objectTuples(t, s, "actor", "team-a/runner"); len(got) != 0 {
+		t.Errorf("tuples after delete = %v, want none", got)
+	}
 }

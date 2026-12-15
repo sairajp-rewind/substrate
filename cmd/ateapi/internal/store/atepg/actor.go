@@ -21,6 +21,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"go.ate.dev/substrate/api/ateapi/v1"
+	"go.ate.dev/substrate/cmd/ateapi/internal/authz"
 	"go.ate.dev/substrate/cmd/ateapi/internal/store"
 	"go.ate.dev/substrate/internal/resources"
 	"google.golang.org/protobuf/proto"
@@ -45,7 +46,13 @@ func (p *Persistence) CreateActor(ctx context.Context, actor *ateapi.Actor) (*at
 		return nil, fmt.Errorf("marshaling actor: %w", err)
 	}
 
-	_, err = p.pool.Exec(ctx, `
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("beginning actor create: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op once committed
+
+	_, err = tx.Exec(ctx, `
 		INSERT INTO actors (atespace, name, uid, version, proto)
 		VALUES ($1, $2, $3, $4, $5)`,
 		atespace, name, dbActor.GetMetadata().GetUid(), dbActor.GetMetadata().GetVersion(), protoBytes)
@@ -59,6 +66,12 @@ func (p *Persistence) CreateActor(ctx context.Context, actor *ateapi.Actor) (*at
 			return nil, store.ErrFailedPrecondition
 		}
 		return nil, fmt.Errorf("inserting actor %s/%s: %w", atespace, name, err)
+	}
+	if err := p.policyManager.LinkAtespacedResource(ctx, tx, atespace, authz.ActorObject(atespace, name)); err != nil {
+		return nil, fmt.Errorf("linking actor %s/%s: %w", atespace, name, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("committing actor create %s/%s: %w", atespace, name, err)
 	}
 	return dbActor, nil
 }
@@ -182,6 +195,9 @@ func (p *Persistence) DeleteActor(ctx context.Context, actorRef resources.ActorR
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM actors WHERE atespace = $1 AND name = $2`, atespace, name); err != nil {
 		return nil, fmt.Errorf("deleting actor %s/%s: %w", atespace, name, err)
+	}
+	if err := p.policyManager.UnlinkAtespacedResource(ctx, tx, atespace, authz.ActorObject(atespace, name)); err != nil {
+		return nil, fmt.Errorf("unlinking actor %s/%s: %w", atespace, name, err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("committing actor delete %s/%s: %w", atespace, name, err)
