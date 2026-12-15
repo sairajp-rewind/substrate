@@ -229,7 +229,7 @@ func TestCreateActor_ValidationError(t *testing.T) {
 }
 
 // Creating an actor that references an actor template that doesn't exist
-// fails with FAILED_PRECONDITION.
+// fails with PERMISSION_DENIED.
 func TestCreateActor_TemplateNotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -239,8 +239,8 @@ func TestCreateActor_TemplateNotFound(t *testing.T) {
 		Metadata:      &ateapi.ResourceMetadata{Atespace: as, Name: "actor-a"},
 		ActorTemplate: &ateapi.ObjectRef{Atespace: as, Name: "tmpl-missing"},
 	}})
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Errorf("CreateActor with a missing template = %v, want FailedPrecondition", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("CreateActor with a missing template = %v, want PermissionDenied", err)
 	}
 	listed, err := h.Control.ListActors(t.Context(), &ateapi.ListActorsRequest{Atespace: as})
 	if err != nil {
@@ -3350,7 +3350,7 @@ func TestUpdateActor_ActorTemplate(t *testing.T) {
 }
 
 // Updating an actor's template to one that doesn't exist fails with
-// FAILED_PRECONDITION and leaves the actor unchanged.
+// PERMISSION_DENIED and leaves the actor unchanged.
 func TestUpdateActor_ActorTemplateNotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -3364,8 +3364,8 @@ func TestUpdateActor_ActorTemplateNotFound(t *testing.T) {
 		a.ActorTemplate = &ateapi.ObjectRef{Atespace: as, Name: "tmpl-missing"}
 	})
 	_, err := h.Control.UpdateActor(t.Context(), &ateapi.UpdateActorRequest{Actor: toUpdate})
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Errorf("UpdateActor to a missing template = %v, want FailedPrecondition", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("UpdateActor to a missing template = %v, want PermissionDenied", err)
 	}
 	if diff := cmp.Diff(before, h.GetActor(ref), protocmp.Transform()); diff != "" {
 		t.Errorf("actor after a refused update (-want +got):\n%s", diff)

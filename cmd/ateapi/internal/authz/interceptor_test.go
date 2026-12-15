@@ -297,6 +297,8 @@ func TestUnaryServerInterceptor_ActorAndTemplateChecks(t *testing.T) {
 		writeTestTuple(t, ctx, pool, policyManager, g.user, g.role, g.object)
 	}
 	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorObject("team-a", "runner"))
+	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorTemplateObject("team-a", "tmpl"))
+	linkTestAtespacedResource(t, ctx, pool, policyManager, "shared", ActorTemplateObject("shared", "tmpl"))
 
 	type rpcCall struct {
 		fullMethod string
@@ -377,10 +379,10 @@ func TestUnaryServerInterceptor_ActorAndTemplateChecks(t *testing.T) {
 		{"atespace viewer cannot list all templates", "shared-viewer", listTemplates(""), codes.PermissionDenied},
 		{"global owner lists all templates", "global-owner", listTemplates(""), codes.OK},
 
-		// Global owners reach actors through the stored actor -> atespace link
-		// and contextual atespace -> global:root link, while template checks
-		// remain contextual on both hops. The bootstrap owner holds only its
-		// caller-scoped global:root grant contextually.
+		// Global owners reach actors and templates through the stored
+		// actor/template -> atespace links and contextual parent_global link.
+		// The bootstrap owner holds only its caller-scoped global:root grant
+		// contextually.
 		{"global owner gets actor", "global-owner", getActor, codes.OK},
 		{"global owner updates actor", "global-owner", updateActor(local), codes.OK},
 		{"global owner deletes actor", "global-owner", deleteActor, codes.OK},
@@ -444,6 +446,8 @@ func TestUnaryServerInterceptor_LifecycleEgressWorkerAndTagChecks(t *testing.T) 
 		writeTestTuple(t, ctx, pool, policyManager, g.user, g.role, g.object)
 	}
 	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorObject("team-a", "runner"))
+	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorTemplateObject("team-a", "tmpl"))
+	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-b", ActorTemplateObject("team-b", "tmpl"))
 
 	type rpcCall struct {
 		fullMethod string

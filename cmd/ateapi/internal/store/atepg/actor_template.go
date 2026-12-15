@@ -21,6 +21,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"go.ate.dev/substrate/api/ateapi/v1"
+	"go.ate.dev/substrate/cmd/ateapi/internal/authz"
 	"go.ate.dev/substrate/cmd/ateapi/internal/store"
 	"go.ate.dev/substrate/internal/resources"
 	"google.golang.org/protobuf/proto"
@@ -37,7 +38,13 @@ func (p *Persistence) CreateActorTemplate(ctx context.Context, template *ateapi.
 	if err != nil {
 		return nil, fmt.Errorf("marshaling actor template: %w", err)
 	}
-	_, err = p.pool.Exec(ctx, `
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("beginning actor template create: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op once committed
+
+	_, err = tx.Exec(ctx, `
 		INSERT INTO actor_templates (atespace, name, uid, version, proto)
 		VALUES ($1, $2, $3, $4, $5)`,
 		atespace, name, dbTemplate.GetMetadata().GetUid(), dbTemplate.GetMetadata().GetVersion(), protoBytes)
@@ -49,6 +56,12 @@ func (p *Persistence) CreateActorTemplate(ctx context.Context, template *ateapi.
 			return nil, store.ErrFailedPrecondition
 		}
 		return nil, fmt.Errorf("inserting actor template %s/%s: %w", atespace, name, err)
+	}
+	if err := p.policyManager.LinkAtespacedResource(ctx, tx, atespace, authz.ActorTemplateObject(atespace, name)); err != nil {
+		return nil, fmt.Errorf("linking actor template %s/%s: %w", atespace, name, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("committing actor template create %s/%s: %w", atespace, name, err)
 	}
 	return dbTemplate, nil
 }
@@ -206,8 +219,14 @@ func (p *Persistence) ListActorTemplates(ctx context.Context, atespace string, o
 }
 
 func (p *Persistence) DeleteActorTemplate(ctx context.Context, templateRef resources.ActorTemplateRef, precondition store.Precondition) (*ateapi.ActorTemplate, error) {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("beginning actor template delete: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op once committed
+
 	var protoBytes []byte
-	err := p.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		DELETE FROM actor_templates AS t
 		WHERE t.atespace = $1 AND t.name = $2
 		  AND ($3::text = '' OR t.uid = $3::text)
@@ -216,11 +235,17 @@ func (p *Persistence) DeleteActorTemplate(ctx context.Context, templateRef resou
 	if errors.Is(err, pgx.ErrNoRows) {
 		var uid string
 		var version int64
-		err := p.pool.QueryRow(ctx, `SELECT uid, version FROM actor_templates WHERE atespace = $1 AND name = $2`, templateRef.Atespace, templateRef.Name).Scan(&uid, &version)
+		err := tx.QueryRow(ctx, `SELECT uid, version FROM actor_templates WHERE atespace = $1 AND name = $2`, templateRef.Atespace, templateRef.Name).Scan(&uid, &version)
 		return nil, mapDeleteError(err, uid, version, precondition)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("deleting actor template %s: %w", templateRef, err)
+	}
+	if err := p.policyManager.UnlinkAtespacedResource(ctx, tx, templateRef.Atespace, authz.ActorTemplateObject(templateRef.Atespace, templateRef.Name)); err != nil {
+		return nil, fmt.Errorf("unlinking actor template %s: %w", templateRef, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("committing actor template delete %s: %w", templateRef, err)
 	}
 	out := &ateapi.ActorTemplate{}
 	if err := unmarshalStored(protoBytes, out); err != nil {

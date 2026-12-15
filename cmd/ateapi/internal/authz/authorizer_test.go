@@ -68,10 +68,7 @@ func TestContextualTuples(t *testing.T) {
 		{
 			name:   "actor template",
 			object: ActorTemplateObject("shared", "tmpl"),
-			want: []*openfgav1.TupleKey{
-				parentAtespace("atespace:shared", "actor_template:shared/tmpl"),
-				parentGlobal("atespace:shared"),
-			},
+			want:   []*openfgav1.TupleKey{parentGlobal("atespace:shared")},
 		},
 		{
 			name:   "external volume",
