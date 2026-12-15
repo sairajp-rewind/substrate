@@ -21,6 +21,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"go.ate.dev/substrate/api/ateapi/v1"
+	"go.ate.dev/substrate/cmd/ateapi/internal/authz"
 	"go.ate.dev/substrate/cmd/ateapi/internal/store"
 	"go.ate.dev/substrate/internal/resources"
 	"google.golang.org/protobuf/proto"
@@ -167,7 +168,13 @@ func (p *Persistence) CreateTag(ctx context.Context, tag *ateapi.Tag) (*ateapi.T
 		return nil, fmt.Errorf("marshaling tag: %w", err)
 	}
 
-	_, err = p.pool.Exec(ctx, `
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("beginning tag create: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op once committed
+
+	_, err = tx.Exec(ctx, `
 		INSERT INTO tags (atespace, name, uid, version, proto)
 		VALUES ($1, $2, $3, $4, $5)`, atespace, name,
 		dbTag.GetMetadata().GetUid(), dbTag.GetMetadata().GetVersion(), protoBytes)
@@ -184,6 +191,12 @@ func (p *Persistence) CreateTag(ctx context.Context, tag *ateapi.Tag) (*ateapi.T
 			}
 		}
 		return nil, fmt.Errorf("inserting tag %s/%s: %w", atespace, name, err)
+	}
+	if err := p.policyManager.LinkAtespacedResource(ctx, tx, atespace, authz.TagObject(atespace, name)); err != nil {
+		return nil, fmt.Errorf("linking tag %s/%s: %w", atespace, name, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("committing tag create %s/%s: %w", atespace, name, err)
 	}
 	return dbTag, nil
 }
@@ -262,8 +275,14 @@ func (p *Persistence) updateTag(ctx context.Context, tagRef resources.TagRef, pr
 
 func (p *Persistence) DeleteTag(ctx context.Context, tagRef resources.TagRef, precondition store.Precondition) (*ateapi.Tag, error) {
 	atespace, name := tagRef.Atespace, tagRef.Name
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("beginning tag delete: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op once committed
+
 	var protoBytes []byte
-	err := p.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		DELETE FROM tags
 		WHERE atespace = $1 AND name = $2
 		  AND ($3::text = '' OR uid = $3::text)
@@ -272,11 +291,17 @@ func (p *Persistence) DeleteTag(ctx context.Context, tagRef resources.TagRef, pr
 	if errors.Is(err, pgx.ErrNoRows) {
 		var uid string
 		var version int64
-		err := p.pool.QueryRow(ctx, `SELECT uid, version FROM tags WHERE atespace = $1 AND name = $2`, atespace, name).Scan(&uid, &version)
+		err := tx.QueryRow(ctx, `SELECT uid, version FROM tags WHERE atespace = $1 AND name = $2`, atespace, name).Scan(&uid, &version)
 		return nil, mapDeleteError(err, uid, version, precondition)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("deleting tag %s/%s: %w", atespace, name, err)
+	}
+	if err := p.policyManager.UnlinkAtespacedResource(ctx, tx, atespace, authz.TagObject(atespace, name)); err != nil {
+		return nil, fmt.Errorf("unlinking tag %s/%s: %w", atespace, name, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("committing tag delete %s/%s: %w", atespace, name, err)
 	}
 	tag := &ateapi.Tag{}
 	if err := unmarshalStored(protoBytes, tag); err != nil {

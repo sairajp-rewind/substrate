@@ -370,8 +370,8 @@ func (p *Persistence) Pool() *pgxpool.Pool {
 
 // SetPolicyManager configures the authorization policy manager that writes
 // OpenFGA tuples in the same transaction as access policy, atespace, actor,
-// and actor template mutations. It must be set before the store serves access
-// policy, atespace, actor, or actor template writes.
+// actor template, and tag mutations. It must be set before the store serves
+// access policy, atespace, actor, actor template, or tag writes.
 func (p *Persistence) SetPolicyManager(pm *authz.PolicyManager) {
 	p.policyManager = pm
 }

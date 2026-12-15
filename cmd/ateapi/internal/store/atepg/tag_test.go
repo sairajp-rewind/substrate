@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 	"go.ate.dev/substrate/api/ateapi/v1"
+	"go.ate.dev/substrate/cmd/ateapi/internal/authz"
 	"go.ate.dev/substrate/cmd/ateapi/internal/store"
 	"go.ate.dev/substrate/internal/resources"
 	"google.golang.org/protobuf/testing/protocmp"
@@ -111,4 +112,92 @@ func TestUpdateTag_DiscardsMetadataEdits(t *testing.T) {
 		func(ctx context.Context, s *Persistence) (*ateapi.Tag, error) {
 			return s.GetTag(ctx, ref)
 		})
+}
+
+func TestTag_StructuralTuples(t *testing.T) {
+	s := setupPostgresPersistence(t)
+	ctx := t.Context()
+	createTestAtespace(t, s, "team-a")
+
+	tag := &ateapi.Tag{
+		Metadata: &ateapi.ResourceMetadata{Atespace: "team-a", Name: "v1"},
+		Scope:    ateapi.TagScope_TAG_SCOPE_ATESPACE,
+		Status:   &ateapi.TagStatus{},
+	}
+	created, err := s.CreateTag(ctx, tag)
+	if err != nil {
+		t.Fatalf("CreateTag failed: %v", err)
+	}
+	wantTuples := []string{authz.RelationParentAtespace + " " + authz.AtespaceObject("team-a")}
+	if diff := cmp.Diff(wantTuples, objectTuples(t, s, "tag", "team-a/v1")); diff != "" {
+		t.Fatalf("tuples after create (-want +got):\n%s", diff)
+	}
+
+	if _, err := s.CreateTag(ctx, tag); !errors.Is(err, store.ErrAlreadyExists) {
+		t.Fatalf("duplicate CreateTag = %v, want ErrAlreadyExists", err)
+	}
+	if diff := cmp.Diff(wantTuples, objectTuples(t, s, "tag", "team-a/v1")); diff != "" {
+		t.Errorf("tuples after duplicate create (-want +got):\n%s", diff)
+	}
+
+	missingTag := &ateapi.Tag{
+		Metadata: &ateapi.ResourceMetadata{Atespace: "missing-space", Name: "v1"},
+		Status:   &ateapi.TagStatus{},
+	}
+	if _, err := s.CreateTag(ctx, missingTag); !errors.Is(err, store.ErrFailedPrecondition) {
+		t.Fatalf("CreateTag in missing atespace = %v, want ErrFailedPrecondition", err)
+	}
+	if got := objectTuples(t, s, "tag", "missing-space/v1"); len(got) != 0 {
+		t.Errorf("tuples for missing-atespace tag = %v, want none", got)
+	}
+
+	ref := resources.TagRefFromTag(created)
+	marked, err := s.MarkTagForDeletion(ctx, ref, store.PreconditionFrom(created), nil)
+	if err != nil {
+		t.Fatalf("MarkTagForDeletion failed: %v", err)
+	}
+	if diff := cmp.Diff(wantTuples, objectTuples(t, s, "tag", "team-a/v1")); diff != "" {
+		t.Errorf("tuples after MarkTagForDeletion (-want +got):\n%s", diff)
+	}
+
+	if _, err := s.DeleteTag(ctx, ref, store.Precondition{UID: marked.GetMetadata().GetUid(), Version: marked.GetMetadata().GetVersion() + 1}); !errors.Is(err, store.ErrVersionConflict) {
+		t.Fatalf("wrong-version DeleteTag = %v, want ErrVersionConflict", err)
+	}
+	if diff := cmp.Diff(wantTuples, objectTuples(t, s, "tag", "team-a/v1")); diff != "" {
+		t.Errorf("tuples after wrong-version delete (-want +got):\n%s", diff)
+	}
+
+	withFailingTupleWrite(t, s, func() {
+		rollbackTag := &ateapi.Tag{
+			Metadata: &ateapi.ResourceMetadata{Atespace: "team-a", Name: "rollback-v1"},
+			Scope:    ateapi.TagScope_TAG_SCOPE_ATESPACE,
+			Status:   &ateapi.TagStatus{},
+		}
+		if _, err := s.CreateTag(ctx, rollbackTag); err == nil {
+			t.Fatal("CreateTag under failing tuple trigger succeeded, want error")
+		}
+		if _, err := s.GetTag(ctx, resources.TagRef{Atespace: "team-a", Name: "rollback-v1"}); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("GetTag after rolled-back create = %v, want ErrNotFound", err)
+		}
+		if got := objectTuples(t, s, "tag", "team-a/rollback-v1"); len(got) != 0 {
+			t.Errorf("tuples after rolled-back create = %v, want none", got)
+		}
+
+		if _, err := s.DeleteTag(ctx, ref, store.PreconditionFrom(marked)); err == nil {
+			t.Fatal("DeleteTag under failing tuple trigger succeeded, want error")
+		}
+		if _, err := s.GetTag(ctx, ref); err != nil {
+			t.Errorf("GetTag after rolled-back delete = %v, want intact tag", err)
+		}
+		if diff := cmp.Diff(wantTuples, objectTuples(t, s, "tag", "team-a/v1")); diff != "" {
+			t.Errorf("tuples after rolled-back delete (-want +got):\n%s", diff)
+		}
+	})
+
+	if _, err := s.DeleteTag(ctx, ref, store.PreconditionFrom(marked)); err != nil {
+		t.Fatalf("DeleteTag failed: %v", err)
+	}
+	if got := objectTuples(t, s, "tag", "team-a/v1"); len(got) != 0 {
+		t.Errorf("tuples after delete = %v, want none", got)
+	}
 }

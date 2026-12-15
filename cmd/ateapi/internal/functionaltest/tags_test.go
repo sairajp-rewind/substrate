@@ -191,15 +191,15 @@ func TestGetTag(t *testing.T) {
 	}
 }
 
-// Getting a tag that doesn't exist fails with NOT_FOUND.
+// Getting a tag that doesn't exist fails with PERMISSION_DENIED.
 func TestGetTag_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
 
 	_, err := h.Control.GetTag(t.Context(), &ateapi.GetTagRequest{Tag: &ateapi.ObjectRef{Atespace: as, Name: "tag-missing"}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("GetTag of a missing tag = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetTag of a missing tag = %v, want PermissionDenied", err)
 	}
 }
 
@@ -368,7 +368,7 @@ func TestUpdateTag(t *testing.T) {
 	}
 }
 
-// Updating a tag that doesn't exist fails with NOT_FOUND.
+// Updating a tag that doesn't exist fails with PERMISSION_DENIED.
 func TestUpdateTag_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -379,8 +379,8 @@ func TestUpdateTag_NotFound(t *testing.T) {
 		Scope:       ateapi.TagScope_TAG_SCOPE_PUBLISHED,
 		SourceActor: &ateapi.ObjectRef{Atespace: as, Name: "actor-a"},
 	}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("UpdateTag of a missing tag = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("UpdateTag of a missing tag = %v, want PermissionDenied", err)
 	}
 }
 
@@ -450,9 +450,10 @@ func TestUpdateTag_ValidationError(t *testing.T) {
 	}
 }
 
-// Deletes an existing tag. The response is the deleted resource, and a later
-// Get fails with NOT_FOUND. Object storage no longer holds the tag's snapshot
-// and still holds the source actor's.
+// Deletes an existing tag. The response is the deleted resource. A later Get
+// fails with PERMISSION_DENIED and ListTags no longer includes it. Object
+// storage no longer holds the tag's snapshot and still holds the source
+// actor's.
 func TestDeleteTag(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -481,8 +482,17 @@ func TestDeleteTag(t *testing.T) {
 	if deleted.GetMetadata().GetDeleteTime() == nil {
 		t.Error("DeleteTag response has no delete_time")
 	}
-	if _, err := h.Control.GetTag(t.Context(), &ateapi.GetTagRequest{Tag: ref}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetTag after delete = %v, want NotFound", err)
+	if _, err := h.Control.GetTag(t.Context(), &ateapi.GetTagRequest{Tag: ref}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetTag after delete = %v, want PermissionDenied", err)
+	}
+	listed, err := h.Control.ListTags(t.Context(), &ateapi.ListTagsRequest{Atespace: as})
+	if err != nil {
+		t.Fatalf("ListTags: %v", err)
+	}
+	for _, tg := range listed.GetTags() {
+		if tg.GetMetadata().GetName() == ref.GetName() {
+			t.Errorf("ListTags still includes deleted tag %q", ref.GetName())
+		}
 	}
 	if diff := cmp.Diff(objectsBefore, h.ObjectStore.Objects()); diff != "" {
 		t.Errorf("object storage after delete (-before tag +after delete):\n%s", diff)
@@ -515,15 +525,15 @@ func TestDeleteTag_GoldenTagOfLiveTemplate(t *testing.T) {
 	}
 }
 
-// Deleting a tag that doesn't exist fails with NOT_FOUND.
+// Deleting a tag that doesn't exist fails with PERMISSION_DENIED.
 func TestDeleteTag_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
 
 	_, err := h.Control.DeleteTag(t.Context(), &ateapi.DeleteTagRequest{Tag: &ateapi.ObjectRef{Atespace: as, Name: "tag-missing"}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("DeleteTag of a missing tag = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("DeleteTag of a missing tag = %v, want PermissionDenied", err)
 	}
 }
 
