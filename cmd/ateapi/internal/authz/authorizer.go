@@ -55,10 +55,11 @@ type Authorizer struct {
 }
 
 // Check verifies that the principal in ctx has relation on object.
-// Structural hierarchy links (global:root as parent_global of every atespace,
-// worker, CSI driver and external volume class, and each atespace as
-// parent_atespace of its actors, actor templates, tags and external volumes) and
-// the caller's bootstrap owner and system role grants, if any, are injected as OpenFGA
+// Actor parent_atespace links are stored in PostgreSQL; remaining structural
+// hierarchy links (global:root as parent_global of every atespace, worker, CSI
+// driver and external volume class, and each atespace as parent_atespace of
+// its actor templates, tags and external volumes) and the caller's bootstrap
+// owner and system role grants, if any, are injected as OpenFGA
 // ContextualTuples at evaluation time rather than persisted in the tuple table.
 // Each OpenFGA evaluation is recorded on ate.authz.check.duration.
 func (a *Authorizer) Check(ctx context.Context, relation, object string) error {
@@ -129,30 +130,36 @@ func (a *Authorizer) checkRaw(ctx context.Context, user, relation, object string
 	return resp.GetAllowed(), nil
 }
 
-// contextualTuples synthesizes the invariant structural hierarchy tuples for an
-// object so OpenFGA can traverse parent-child inheritance (e.g. `owner from parent_global`
-// in model.fga) in memory during Check evaluation without persisting structural
-// tuples in PostgreSQL.
+// contextualTuples synthesizes the structural hierarchy tuples that remain
+// non-persisted so OpenFGA can traverse parent-child inheritance (e.g.
+// `owner from parent_global` in model.fga) in memory during Check evaluation.
+// Actor parent_atespace links are stored in PostgreSQL; for actors,
+// contextualTuples supplies only the parent atespace's parent_global link.
 //
-// Why contextual tuples are used instead of storing parent links in the database:
+// Why contextual tuples are used for the remaining links instead of storing
+// them in the database:
 //  1. Deterministic structure: Every `atespace:<name>`, `worker:<name>`,
 //     `csi_driver:<name>` and `external_volume_class:<name>` unconditionally
-//     has `global:root` as its `parent_global`, and every `actor:<atespace>/<name>`,
+//     has `global:root` as its `parent_global`, and every
 //     `actor_template:<atespace>/<name>`, `tag:<atespace>/<name>` and
 //     `external_volume:<atespace>/<name>` has
-//     `atespace:<atespace>` as its `parent_atespace`. Because these
-//     relationships are derived purely from the object type/ID, storing a row
-//     per resource in the OpenFGA `tuple` table would be redundant.
+//     `atespace:<atespace>` as its `parent_atespace`.
 //  2. No write amplification on create: `CreateAtespace`, `CreateWorker`,
 //     `CreateCsiDriver`, `CreateExternalVolumeClass`, `CreateActorTemplate`,
-//     `CreateActor` and `CreateTag` can insert their rows without opening an
-//     OpenFGA write transaction just to link the parent.
+//     and `CreateTag` can insert their rows without opening an OpenFGA write
+//     transaction just to link the parent.
 func contextualTuples(object string) []*openfgav1.TupleKey {
 	objectType, id, _ := strings.Cut(object, ":")
 	switch objectType {
 	case "atespace", "worker", "csi_driver", "external_volume_class":
 		return []*openfgav1.TupleKey{parentGlobalTuple(object)}
-	case "actor", "actor_template", "tag", "external_volume":
+	case "actor":
+		atespace, _, ok := strings.Cut(id, "/")
+		if !ok {
+			return nil
+		}
+		return []*openfgav1.TupleKey{parentGlobalTuple("atespace:" + atespace)}
+	case "actor_template", "tag", "external_volume":
 		atespace, _, ok := strings.Cut(id, "/")
 		if !ok {
 			return nil

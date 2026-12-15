@@ -407,8 +407,8 @@ func TestDeleteActorTemplate_ValidationError(t *testing.T) {
 }
 
 // A new actor template eventually gets a golden tag, holding an uploaded
-// snapshot, and getting its golden actor fails with NOT_FOUND. Deleting the
-// template, retrying while the delete fails with ABORTED, succeeds (OK);
+// snapshot, and getting its golden actor fails with PERMISSION_DENIED. Deleting
+// the template, retrying while the delete fails with ABORTED, succeeds (OK);
 // getting its golden tag fails with NOT_FOUND, and object storage no longer
 // holds the tag's snapshot.
 func TestActorTemplate_GoldenTag(t *testing.T) {
@@ -427,8 +427,8 @@ func TestActorTemplate_GoldenTag(t *testing.T) {
 	if names, err := h.ObjectStore.Snapshot(uri); err != nil || len(names) == 0 {
 		t.Fatalf("golden snapshot %q in object storage = %v, %v; want it present", uri, names, err)
 	}
-	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: tagRef}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetActor of the golden actor = %v, want NotFound", err)
+	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: tagRef}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActor of the golden actor = %v, want PermissionDenied", err)
 	}
 
 	ref := &ateapi.ObjectRef{Atespace: as, Name: tmpl.GetMetadata().GetName()}
@@ -497,9 +497,9 @@ func TestActorTemplate_ActorCreatedBeforeGoldenTag(t *testing.T) {
 // snapshot. Resuming it succeeds (OK) with exactly one atelet Run, and a
 // synchronous suspend then succeeds (OK) with a snapshot of its own. Once a
 // template with golden snapshots enabled has its golden snapshot, the
-// disabled template still has an empty status, and Getting its golden actor
-// and golden tag fails with NOT_FOUND. The resume retries while ate-api
-// catches up.
+// disabled template still has an empty status, Getting its golden actor fails
+// with PERMISSION_DENIED, and Getting its golden tag fails with NOT_FOUND. The
+// resume retries while ate-api catches up.
 func TestActorTemplate_GoldenSnapshotDisabled(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -552,8 +552,8 @@ func TestActorTemplate_GoldenSnapshotDisabled(t *testing.T) {
 		t.Errorf("disabled template's status (-want +got):\n%s", diff)
 	}
 	golden := &ateapi.ObjectRef{Atespace: as, Name: disabled.GetMetadata().GetUid()}
-	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: golden}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetActor of the disabled template's golden actor = %v, want NotFound", err)
+	if _, err := h.Control.GetActor(t.Context(), &ateapi.GetActorRequest{Actor: golden}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActor of the disabled template's golden actor = %v, want PermissionDenied", err)
 	}
 	if _, err := h.Control.GetTag(t.Context(), &ateapi.GetTagRequest{Tag: golden}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetTag of the disabled template's golden tag = %v, want NotFound", err)

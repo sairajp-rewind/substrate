@@ -63,10 +63,7 @@ func TestContextualTuples(t *testing.T) {
 		{
 			name:   "actor",
 			object: ActorObject("team-a", "runner"),
-			want: []*openfgav1.TupleKey{
-				parentAtespace("atespace:team-a", "actor:team-a/runner"),
-				parentGlobal("atespace:team-a"),
-			},
+			want:   []*openfgav1.TupleKey{parentGlobal("atespace:team-a")},
 		},
 		{
 			name:   "actor template",
@@ -87,10 +84,7 @@ func TestContextualTuples(t *testing.T) {
 		{
 			name:   "parent of an escaped actor is the atespace's own object",
 			object: ActorObject("a/b", "c"),
-			want: []*openfgav1.TupleKey{
-				parentAtespace(AtespaceObject("a/b"), ActorObject("a/b", "c")),
-				parentGlobal(AtespaceObject("a/b")),
-			},
+			want:   []*openfgav1.TupleKey{parentGlobal(AtespaceObject("a/b"))},
 		},
 		{
 			name:   "actor without an atespace separator has no parent",

@@ -297,6 +297,7 @@ func TestUnaryServerInterceptor_ActorAndTemplateChecks(t *testing.T) {
 	} {
 		writeTestTuple(t, ctx, pool, policyManager, g.user, g.role, g.object)
 	}
+	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorObject("team-a", "runner"))
 
 	type rpcCall struct {
 		fullMethod string
@@ -377,9 +378,10 @@ func TestUnaryServerInterceptor_ActorAndTemplateChecks(t *testing.T) {
 		{"atespace viewer cannot list all templates", "shared-viewer", listTemplates(""), codes.PermissionDenied},
 		{"global owner lists all templates", "global-owner", listTemplates(""), codes.OK},
 
-		// Global owners reach actors and templates through the contextual
-		// actor -> atespace -> global:root links. The bootstrap owner has no
-		// stored tuples at all, so every hop of its path is contextual.
+		// Global owners reach actors through the stored actor -> atespace link
+		// and contextual atespace -> global:root link, while template checks
+		// remain contextual on both hops. The bootstrap owner holds only its
+		// caller-scoped global:root grant contextually.
 		{"global owner gets actor", "global-owner", getActor, codes.OK},
 		{"global owner updates actor", "global-owner", updateActor(local), codes.OK},
 		{"global owner deletes actor", "global-owner", deleteActor, codes.OK},
@@ -442,6 +444,7 @@ func TestUnaryServerInterceptor_LifecycleEgressWorkerAndTagChecks(t *testing.T) 
 	} {
 		writeTestTuple(t, ctx, pool, policyManager, g.user, g.role, g.object)
 	}
+	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorObject("team-a", "runner"))
 
 	type rpcCall struct {
 		fullMethod string
@@ -639,7 +642,7 @@ func TestUnaryServerInterceptor_SystemPrincipals(t *testing.T) {
 		pluginID     = "spiffe://cluster.local/ns/ate-system/sa/ate-api-server"
 		otherID      = "spiffe://cluster.local/ns/ate-system/sa/other"
 	)
-	authorizer, _, err := New(ctx, pool, fgaServer, nil, SystemPrincipals{
+	authorizer, policyManager, err := New(ctx, pool, fgaServer, nil, SystemPrincipals{
 		ControllerSPIFFEID:       controllerID,
 		EgressGatewaySPIFFEIDs:   []string{egressID},
 		IngressRouterSPIFFEIDs:   []string{routerID},
@@ -648,6 +651,7 @@ func TestUnaryServerInterceptor_SystemPrincipals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
+	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorObject("team-a", "runner"))
 
 	type rpcCall struct {
 		fullMethod string
