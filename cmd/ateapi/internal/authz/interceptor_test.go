@@ -448,6 +448,7 @@ func TestUnaryServerInterceptor_LifecycleEgressWorkerAndTagChecks(t *testing.T) 
 	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorObject("team-a", "runner"))
 	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorTemplateObject("team-a", "tmpl"))
 	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-b", ActorTemplateObject("team-b", "tmpl"))
+	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", TagObject("team-a", "v1"))
 
 	type rpcCall struct {
 		fullMethod string

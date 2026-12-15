@@ -278,7 +278,7 @@ func TestCreateActor_AtespaceNotFound(t *testing.T) {
 }
 
 // Creating an actor that references a tag that doesn't exist fails with
-// FAILED_PRECONDITION.
+// PERMISSION_DENIED.
 func TestCreateActor_TagNotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -292,8 +292,8 @@ func TestCreateActor_TagNotFound(t *testing.T) {
 		ActorTemplate: &ateapi.ObjectRef{Atespace: as, Name: tmpl.GetMetadata().GetName()},
 		SourceTag:     &ateapi.ObjectRef{Atespace: as, Name: "tag-missing"},
 	}})
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Errorf("CreateActor with a missing source tag = %v, want FailedPrecondition", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("CreateActor with a missing source tag = %v, want PermissionDenied", err)
 	}
 	listed, err := h.Control.ListActors(t.Context(), &ateapi.ListActorsRequest{Atespace: as})
 	if err != nil {

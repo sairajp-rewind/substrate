@@ -85,7 +85,7 @@ func SetupPostgresPersistence(t *testing.T) *atepg.Persistence {
 // SetupPostgresPersistenceWithoutAuthz returns an isolated atepg persistence
 // instance with no PolicyManager. The caller must set one, as ate-api's main
 // does, before the store deletes an atespace or writes an access policy,
-// actor, or actor template.
+// actor, actor template, or tag.
 //
 // TODO(#4041): Remove once atepg takes the PolicyManager in its constructor.
 func SetupPostgresPersistenceWithoutAuthz(t *testing.T) *atepg.Persistence {

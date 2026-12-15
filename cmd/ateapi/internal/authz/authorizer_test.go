@@ -71,6 +71,11 @@ func TestContextualTuples(t *testing.T) {
 			want:   []*openfgav1.TupleKey{parentGlobal("atespace:shared")},
 		},
 		{
+			name:   "tag",
+			object: TagObject("team-a", "v1"),
+			want:   []*openfgav1.TupleKey{parentGlobal("atespace:team-a")},
+		},
+		{
 			name:   "external volume",
 			object: ExternalVolumeObject("team-a", "ctx"),
 			want: []*openfgav1.TupleKey{
