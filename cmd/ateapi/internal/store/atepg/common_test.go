@@ -16,6 +16,7 @@ package atepg
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -81,6 +82,53 @@ func createTestAtespace(t *testing.T, s *Persistence, name string) {
 	if _, err := s.CreateAtespace(context.Background(), newTestAtespace(name)); err != nil {
 		t.Fatalf("CreateAtespace(%q) failed: %v", name, err)
 	}
+}
+
+// objectTuples returns the stored OpenFGA tuples on objectType:objectID as
+// "relation user" strings, read straight from the tuple table.
+func objectTuples(t *testing.T, p *Persistence, objectType, objectID string) []string {
+	t.Helper()
+	rows, err := p.pool.Query(t.Context(), `SELECT relation, _user FROM tuple WHERE object_type = $1 AND object_id = $2`, objectType, objectID)
+	if err != nil {
+		t.Fatalf("reading tuples: %v", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var relation, user string
+		if err := rows.Scan(&relation, &user); err != nil {
+			t.Fatalf("scanning tuple: %v", err)
+		}
+		out = append(out, relation+" "+user)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("reading tuples: %v", err)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// withFailingTupleWrite installs a temporary BEFORE INSERT OR DELETE trigger on
+// OpenFGA's tuple table for the duration of fn so tuple writes fail inside tx.
+func withFailingTupleWrite(t *testing.T, p *Persistence, fn func()) {
+	t.Helper()
+	ctx := t.Context()
+	if _, err := p.pool.Exec(ctx, `
+		CREATE OR REPLACE FUNCTION fail_tuple_write() RETURNS trigger AS $$
+		BEGIN
+			RAISE EXCEPTION 'simulated failure writing OpenFGA tuple';
+		END;
+		$$ LANGUAGE plpgsql;
+		CREATE TRIGGER trg_fail_tuple_write BEFORE INSERT OR DELETE ON tuple FOR EACH ROW EXECUTE FUNCTION fail_tuple_write();
+	`); err != nil {
+		t.Fatalf("installing fail_tuple_write trigger: %v", err)
+	}
+	defer func() {
+		if _, err := p.pool.Exec(context.Background(), `DROP TRIGGER IF EXISTS trg_fail_tuple_write ON tuple; DROP FUNCTION IF EXISTS fail_tuple_write();`); err != nil {
+			t.Errorf("dropping fail_tuple_write trigger: %v", err)
+		}
+	}()
+	fn()
 }
 
 // metadataEdits are mutate closures that try to change metadata the store owns.

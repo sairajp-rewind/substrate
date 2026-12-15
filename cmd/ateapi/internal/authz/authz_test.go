@@ -436,6 +436,21 @@ func writeTestTuple(t *testing.T, ctx context.Context, pool *pgxpool.Pool, pm *P
 	}
 }
 
+func linkTestAtespacedResource(t *testing.T, ctx context.Context, pool *pgxpool.Pool, pm *PolicyManager, atespace, object string) {
+	t.Helper()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("pool.Begin failed: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := pm.LinkAtespacedResource(ctx, tx, atespace, object); err != nil {
+		t.Fatalf("LinkAtespacedResource(%s, %s) failed: %v", atespace, object, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("tx.Commit failed: %v", err)
+	}
+}
+
 func TestAuthorizerAndPolicyManager_RuntimeChecks(t *testing.T) {
 	pool := startPostgres(t)
 	ctx := context.Background()
@@ -529,6 +544,40 @@ func TestAuthorizerAndPolicyManager_RuntimeChecks(t *testing.T) {
 		t.Errorf("expected bob's direct tuple removed after DeleteAtespacePolicies, got %v", err)
 	}
 
+	// 6b. LinkAtespacedResource and UnlinkAtespacedResource round-trip a
+	// parent_atespace tuple inside a transaction.
+	probeObj := ActorObject("team-x", "probe")
+	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-x", probeObj)
+	readProbeTuples := func() []*openfgav1.TupleKey {
+		t.Helper()
+		txRead, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatalf("pool.Begin failed: %v", err)
+		}
+		defer func() { _ = txRead.Rollback(ctx) }()
+		tuples, err := policyManager.readObjectTuples(ContextWithTx(ctx, txRead), probeObj)
+		if err != nil {
+			t.Fatalf("readObjectTuples failed: %v", err)
+		}
+		return tuples
+	}
+	if got := readProbeTuples(); len(got) != 1 || got[0].GetUser() != AtespaceObject("team-x") || got[0].GetRelation() != RelationParentAtespace || got[0].GetObject() != probeObj {
+		t.Fatalf("probe tuples after LinkAtespacedResource = %v, want single parent_atespace link", got)
+	}
+	txUnlink, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("pool.Begin failed: %v", err)
+	}
+	if err := policyManager.UnlinkAtespacedResource(ctx, txUnlink, "team-x", probeObj); err != nil {
+		t.Fatalf("UnlinkAtespacedResource failed: %v", err)
+	}
+	if err := txUnlink.Commit(ctx); err != nil {
+		t.Fatalf("txUnlink.Commit failed: %v", err)
+	}
+	if got := readProbeTuples(); len(got) != 0 {
+		t.Fatalf("probe tuples after UnlinkAtespacedResource = %v, want empty", got)
+	}
+
 	// 7. Every OpenFGA error, including a cancelled or expired context and a
 	// model/tuple validation failure, reaches the caller as Internal.
 	canceledCtx, cancel := context.WithCancel(aliceCtx)
@@ -564,5 +613,29 @@ func TestAtespacedObjects_NoCollision(t *testing.T) {
 	}
 	if o1, o2 := ActorObject("a", "b"), ActorTemplateObject("a", "b"); o1 == o2 {
 		t.Errorf("ActorObject and ActorTemplateObject collided on %q", o1)
+	}
+}
+
+func TestPolicyManager_NilTransaction(t *testing.T) {
+	pm := &PolicyManager{}
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name string
+		fn   func() error
+	}{
+		{
+			name: "LinkAtespacedResource",
+			fn:   func() error { return pm.LinkAtespacedResource(ctx, nil, "team-a", ActorObject("team-a", "runner")) },
+		},
+		{
+			name: "UnlinkAtespacedResource",
+			fn:   func() error { return pm.UnlinkAtespacedResource(ctx, nil, "team-a", ActorObject("team-a", "runner")) },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := tc.fn(); !errors.Is(err, ErrNilTransaction) {
+				t.Errorf("%s(nil tx) = %v, want ErrNilTransaction", tc.name, err)
+			}
+		})
 	}
 }

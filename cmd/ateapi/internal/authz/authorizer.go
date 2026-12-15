@@ -154,7 +154,7 @@ func contextualTuples(object string) []*openfgav1.TupleKey {
 		// atespacedID escapes the atespace the same way AtespaceObject does.
 		parent := "atespace:" + atespace
 		return []*openfgav1.TupleKey{
-			{User: parent, Relation: "parent_atespace", Object: object},
+			{User: parent, Relation: RelationParentAtespace, Object: object},
 			parentGlobalTuple(parent),
 		}
 	}
@@ -166,7 +166,7 @@ func contextualTuples(object string) []*openfgav1.TupleKey {
 func parentGlobalTuple(object string) *openfgav1.TupleKey {
 	return &openfgav1.TupleKey{
 		User:     GlobalRootObject,
-		Relation: "parent_global",
+		Relation: RelationParentGlobal,
 		Object:   object,
 	}
 }

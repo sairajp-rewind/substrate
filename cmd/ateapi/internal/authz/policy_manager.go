@@ -30,8 +30,9 @@ import (
 // PostgreSQL transaction.
 var ErrNilTransaction = errors.New("authz: policy tuple writes require a non-nil pgx.Tx")
 
-// PolicyManager writes OpenFGA tuples for access policy and atespace
-// mutations within the caller's PostgreSQL transaction.
+// PolicyManager writes OpenFGA tuples for access policy and structural
+// hierarchy (atespace, actor, actor template, and tag) mutations within the
+// caller's PostgreSQL transaction.
 type PolicyManager struct {
 	fgaServer *server.Server
 	storeID   string
@@ -54,6 +55,30 @@ func (m *PolicyManager) ReconcileAtespaceBindings(ctx context.Context, tx pgx.Tx
 // within tx. The tuple deletions commit or roll back with tx.
 func (m *PolicyManager) DeleteAtespacePolicies(ctx context.Context, tx pgx.Tx, name string) error {
 	return m.reconcileBindings(ctx, tx, AtespaceObject(name), nil)
+}
+
+// LinkAtespacedResource writes (atespace:<atespace>, parent_atespace, object) within tx.
+func (m *PolicyManager) LinkAtespacedResource(ctx context.Context, tx pgx.Tx, atespace, object string) error {
+	if tx == nil {
+		return ErrNilTransaction
+	}
+	return m.applyMutationsChunked(ContextWithTx(ctx, tx), []*openfgav1.TupleKey{{
+		User:     AtespaceObject(atespace),
+		Relation: RelationParentAtespace,
+		Object:   object,
+	}}, nil)
+}
+
+// UnlinkAtespacedResource deletes (atespace:<atespace>, parent_atespace, object) within tx.
+func (m *PolicyManager) UnlinkAtespacedResource(ctx context.Context, tx pgx.Tx, atespace, object string) error {
+	if tx == nil {
+		return ErrNilTransaction
+	}
+	return m.applyMutationsChunked(ContextWithTx(ctx, tx), nil, []*openfgav1.TupleKeyWithoutCondition{{
+		User:     AtespaceObject(atespace),
+		Relation: RelationParentAtespace,
+		Object:   object,
+	}})
 }
 
 func (m *PolicyManager) applyMutationsChunked(ctx context.Context, toWrite []*openfgav1.TupleKey, toDelete []*openfgav1.TupleKeyWithoutCondition) error {
