@@ -211,8 +211,9 @@ func TestBundledPostgresCertificateAuthentication(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connecting both certificate pools: %v", err)
 	}
-	defer persistence.pool.Close()
-	defer persistence.Close()
+	t.Cleanup(persistence.pool.Close)
+	t.Cleanup(persistence.Close)
+	setTestPolicyManager(t, persistence)
 	if _, err := persistence.CreateAtespace(t.Context(), newTestAtespace("cert-auth")); err != nil {
 		t.Fatal(err)
 	}

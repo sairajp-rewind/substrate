@@ -179,7 +179,7 @@ func TestCreateAtespaceAccessPolicy_ValidationError(t *testing.T) {
 }
 
 // Creating an access policy for an atespace that doesn't exist fails with
-// FAILED_PRECONDITION.
+// PERMISSION_DENIED.
 func TestCreateAtespaceAccessPolicy_AtespaceNotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -188,8 +188,8 @@ func TestCreateAtespaceAccessPolicy_AtespaceNotFound(t *testing.T) {
 		Atespace:     &ateapi.ObjectRef{Name: "atespace-missing"},
 		AccessPolicy: accessPolicySpec(),
 	})
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Errorf("CreateAtespaceAccessPolicy for a missing atespace = %v, want FailedPrecondition", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("CreateAtespaceAccessPolicy for a missing atespace = %v, want PermissionDenied", err)
 	}
 }
 
@@ -278,8 +278,8 @@ func TestGetAtespaceAccessPolicy_ValidationError(t *testing.T) {
 }
 
 // After an atespace with an access policy is deleted, getting its access
-// policy fails with NOT_FOUND. An atespace created again under the same name
-// has no access policy either: getting it fails with NOT_FOUND.
+// policy fails with PERMISSION_DENIED. An atespace created again under the same
+// name has no access policy either: getting it fails with NOT_FOUND.
 func TestGetAtespaceAccessPolicy_AtespaceDeleted(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -292,8 +292,8 @@ func TestGetAtespaceAccessPolicy_AtespaceDeleted(t *testing.T) {
 		t.Fatalf("DeleteAtespace: %v", err)
 	}
 	_, err := h.Control.GetAtespaceAccessPolicy(t.Context(), &ateapi.GetAtespaceAccessPolicyRequest{Name: "default", Atespace: as})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("GetAtespaceAccessPolicy of a deleted atespace = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetAtespaceAccessPolicy of a deleted atespace = %v, want PermissionDenied", err)
 	}
 
 	h.CreateAtespace(as.GetName())

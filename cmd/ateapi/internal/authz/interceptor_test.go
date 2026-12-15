@@ -18,6 +18,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"go.ate.dev/substrate/api/ateapi/v1"
 	"go.ate.dev/substrate/internal/apierror"
 	"go.ate.dev/substrate/internal/principal"
@@ -27,7 +28,7 @@ import (
 	"google.golang.org/grpc/reflection/grpc_reflection_v1alpha"
 )
 
-func setupTestAuthorizer(t *testing.T) *Authorizer {
+func setupTestAuthorizer(t *testing.T) (*Authorizer, *pgxpool.Pool, *PolicyManager) {
 	t.Helper()
 	ctx := context.Background()
 	pool := startPostgres(t)
@@ -43,11 +44,12 @@ func setupTestAuthorizer(t *testing.T) *Authorizer {
 		t.Fatalf("New failed: %v", err)
 	}
 	writeTestTuple(t, ctx, pool, policyManager, "alice@example.com", "owner", GlobalRootObject)
-	return authorizer
+	return authorizer, pool, policyManager
 }
 
 func TestUnaryServerInterceptor_QuickRejectionAndDispatch(t *testing.T) {
-	authorizer := setupTestAuthorizer(t)
+	authorizer, pool, policyManager := setupTestAuthorizer(t)
+	linkTestAtespace(t, context.Background(), pool, policyManager, "team1")
 
 	allowedCtx := principal.InjectContext(context.Background(), principal.PrincipalInfo{
 		ID:   "alice@example.com",
@@ -152,7 +154,7 @@ func TestUnaryServerInterceptor_QuickRejectionAndDispatch(t *testing.T) {
 }
 
 func TestUnaryServerInterceptor_MalformedRequestRequiresPrincipalThenFailsClosed(t *testing.T) {
-	authorizer := setupTestAuthorizer(t)
+	authorizer, _, _ := setupTestAuthorizer(t)
 	interceptor := UnaryServerInterceptor(authorizer, nil)
 
 	// 1. Unauthenticated caller with empty atespace name -> Unauthenticated
@@ -296,6 +298,8 @@ func TestUnaryServerInterceptor_ActorAndTemplateChecks(t *testing.T) {
 	} {
 		writeTestTuple(t, ctx, pool, policyManager, g.user, g.role, g.object)
 	}
+	linkTestAtespace(t, ctx, pool, policyManager, "team-a")
+	linkTestAtespace(t, ctx, pool, policyManager, "shared")
 	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorObject("team-a", "runner"))
 	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorTemplateObject("team-a", "tmpl"))
 	linkTestAtespacedResource(t, ctx, pool, policyManager, "shared", ActorTemplateObject("shared", "tmpl"))
@@ -380,9 +384,8 @@ func TestUnaryServerInterceptor_ActorAndTemplateChecks(t *testing.T) {
 		{"global owner lists all templates", "global-owner", listTemplates(""), codes.OK},
 
 		// Global owners reach actors and templates through the stored
-		// actor/template -> atespace links and contextual parent_global link.
-		// The bootstrap owner holds only its caller-scoped global:root grant
-		// contextually.
+		// actor/template -> atespace -> global:root links. The bootstrap owner
+		// holds only its caller-scoped global:root grant contextually.
 		{"global owner gets actor", "global-owner", getActor, codes.OK},
 		{"global owner updates actor", "global-owner", updateActor(local), codes.OK},
 		{"global owner deletes actor", "global-owner", deleteActor, codes.OK},
@@ -445,6 +448,8 @@ func TestUnaryServerInterceptor_LifecycleEgressWorkerAndTagChecks(t *testing.T) 
 	} {
 		writeTestTuple(t, ctx, pool, policyManager, g.user, g.role, g.object)
 	}
+	linkTestAtespace(t, ctx, pool, policyManager, "team-a")
+	linkTestAtespace(t, ctx, pool, policyManager, "team-b")
 	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorObject("team-a", "runner"))
 	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorTemplateObject("team-a", "tmpl"))
 	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-b", ActorTemplateObject("team-b", "tmpl"))
@@ -655,6 +660,7 @@ func TestUnaryServerInterceptor_SystemPrincipals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New failed: %v", err)
 	}
+	linkTestAtespace(t, ctx, pool, policyManager, "team-a")
 	linkTestAtespacedResource(t, ctx, pool, policyManager, "team-a", ActorObject("team-a", "runner"))
 
 	type rpcCall struct {

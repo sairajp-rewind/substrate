@@ -306,18 +306,14 @@ func TestListTags_InvalidPageToken(t *testing.T) {
 	}
 }
 
-// Listing tags in an atespace that doesn't exist succeeds with an empty
-// list.
+// Listing tags in an atespace that doesn't exist fails with PERMISSION_DENIED.
 func TestListTags_AtespaceNotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 
-	listed, err := h.Control.ListTags(t.Context(), &ateapi.ListTagsRequest{Atespace: "team-missing"})
-	if err != nil {
-		t.Fatalf("ListTags in a missing atespace: %v", err)
-	}
-	if diff := cmp.Diff(&ateapi.ListTagsResponse{}, listed, protocmp.Transform()); diff != "" {
-		t.Errorf("ListTags in a missing atespace (-want +got):\n%s", diff)
+	_, err := h.Control.ListTags(t.Context(), &ateapi.ListTagsRequest{Atespace: "team-missing"})
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("ListTags in a missing atespace = %v, want PermissionDenied", err)
 	}
 }
 

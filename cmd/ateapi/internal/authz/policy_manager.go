@@ -51,10 +51,36 @@ func (m *PolicyManager) ReconcileAtespaceBindings(ctx context.Context, tx pgx.Tx
 	return m.reconcileBindings(ctx, tx, AtespaceObject(name), bindings)
 }
 
-// DeleteAtespacePolicies removes all OpenFGA tuples associated with an atespace
-// within tx. The tuple deletions commit or roll back with tx.
+// DeleteAtespacePolicies removes all AccessPolicy role bindings on an atespace
+// within tx, preserving parent_global. The tuple deletions commit or roll back
+// with tx.
 func (m *PolicyManager) DeleteAtespacePolicies(ctx context.Context, tx pgx.Tx, name string) error {
 	return m.reconcileBindings(ctx, tx, AtespaceObject(name), nil)
+}
+
+// LinkAtespace writes (global:root, parent_global, atespace:<name>) within tx.
+func (m *PolicyManager) LinkAtespace(ctx context.Context, tx pgx.Tx, name string) error {
+	if tx == nil {
+		return ErrNilTransaction
+	}
+	return m.applyMutationsChunked(ContextWithTx(ctx, tx), []*openfgav1.TupleKey{{
+		User:     GlobalRootObject,
+		Relation: RelationParentGlobal,
+		Object:   AtespaceObject(name),
+	}}, nil)
+}
+
+// DeleteAtespaceTuples removes all AccessPolicy role bindings and the
+// parent_global link for an atespace within tx. Used when deleting the atespace.
+func (m *PolicyManager) DeleteAtespaceTuples(ctx context.Context, tx pgx.Tx, name string) error {
+	if err := m.reconcileBindings(ctx, tx, AtespaceObject(name), nil); err != nil {
+		return err
+	}
+	return m.applyMutationsChunked(ContextWithTx(ctx, tx), nil, []*openfgav1.TupleKeyWithoutCondition{{
+		User:     GlobalRootObject,
+		Relation: RelationParentGlobal,
+		Object:   AtespaceObject(name),
+	}})
 }
 
 // LinkAtespacedResource writes (atespace:<atespace>, parent_atespace, object) within tx.
@@ -159,6 +185,9 @@ func (m *PolicyManager) reconcileBindings(ctx context.Context, tx pgx.Tx, obj st
 	}
 	existingSet := make(map[relUser]struct{}, len(existingTuples))
 	for _, tk := range existingTuples {
+		if tk.GetRelation() == RelationParentGlobal {
+			continue
+		}
 		existingSet[relUser{relation: tk.GetRelation(), user: tk.GetUser()}] = struct{}{}
 	}
 

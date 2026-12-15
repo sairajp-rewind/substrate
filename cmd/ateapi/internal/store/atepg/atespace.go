@@ -37,7 +37,13 @@ func (p *Persistence) CreateAtespace(ctx context.Context, atespace *ateapi.Atesp
 		return nil, fmt.Errorf("marshaling atespace: %w", err)
 	}
 
-	_, err = p.pool.Exec(ctx, `
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("beginning atespace create: %w", err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op once committed
+
+	_, err = tx.Exec(ctx, `
 		INSERT INTO atespaces (name, uid, version, proto)
 		VALUES ($1, $2, $3, $4)`,
 		name, dbAtespace.GetMetadata().GetUid(), dbAtespace.GetMetadata().GetVersion(), protoBytes)
@@ -46,6 +52,12 @@ func (p *Persistence) CreateAtespace(ctx context.Context, atespace *ateapi.Atesp
 			return nil, store.ErrAlreadyExists
 		}
 		return nil, fmt.Errorf("inserting atespace %q: %w", name, err)
+	}
+	if err := p.policyManager.LinkAtespace(ctx, tx, name); err != nil {
+		return nil, fmt.Errorf("linking atespace %q: %w", name, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("committing atespace create %q: %w", name, err)
 	}
 	return dbAtespace, nil
 }
@@ -144,7 +156,7 @@ func (p *Persistence) DeleteAtespace(ctx context.Context, name string, precondit
 		}
 		return nil, fmt.Errorf("deleting atespace %q: %w", name, err)
 	}
-	if err := p.policyManager.DeleteAtespacePolicies(ctx, tx, name); err != nil {
+	if err := p.policyManager.DeleteAtespaceTuples(ctx, tx, name); err != nil {
 		return nil, fmt.Errorf("deleting authorization tuples for atespace %q: %w", name, err)
 	}
 	if err := tx.Commit(ctx); err != nil {

@@ -198,7 +198,7 @@ func TestAtespace_EndToEndOpenFGAScenarios(t *testing.T) {
 		t.Fatalf("expected bob to retain access after FailedPrecondition delete, got %v", err)
 	}
 
-	// --- Scenario 3: Atomic rollback if DeleteAtespacePolicies fails after DELETE FROM atespaces ---
+	// --- Scenario 3: Atomic rollback if DeleteAtespaceTuples fails after DELETE FROM atespaces ---
 	if _, err := persistence.DeleteActorTemplate(ctx, resources.ActorTemplateRefFromActorTemplate(tmpl), store.Precondition{}); err != nil {
 		t.Fatalf("DeleteActorTemplate failed: %v", err)
 	}
@@ -216,16 +216,16 @@ func TestAtespace_EndToEndOpenFGAScenarios(t *testing.T) {
 		t.Fatalf("installing fail_tuple_delete trigger failed: %v", err)
 	}
 	if _, err := callDelete(aliceCtx, "team-1"); err == nil {
-		t.Fatalf("expected DeleteAtespace(team-1) to fail when DeleteAtespacePolicies fails")
+		t.Fatalf("expected DeleteAtespace(team-1) to fail when DeleteAtespaceTuples fails")
 	}
 	if _, err := pool.Exec(ctx, `DROP TRIGGER trg_fail_tuple_delete ON tuple; DROP FUNCTION fail_tuple_delete();`); err != nil {
 		t.Fatalf("dropping fail_tuple_delete trigger failed: %v", err)
 	}
-	// Because `DELETE FROM atespaces` and `DeleteAtespacePolicies` share a single pgx.Tx,
-	// rolling back on DeleteAtespacePolicies failure must restore the `team-1` row in `atespaces`
+	// Because `DELETE FROM atespaces` and `DeleteAtespaceTuples` share a single pgx.Tx,
+	// rolling back on DeleteAtespaceTuples failure must restore the `team-1` row in `atespaces`
 	// as well as alice and bob's tuples.
 	if _, err := callGet(aliceCtx, "team-1"); err != nil {
-		t.Fatalf("expected atespace team-1 and alice's access to be rolled back and intact after DeleteAtespacePolicies failure, got %v", err)
+		t.Fatalf("expected atespace team-1 and alice's access to be rolled back and intact after DeleteAtespaceTuples failure, got %v", err)
 	}
 
 	// --- Scenario 4: Delete team-1 and recreate team-1 -> alice and bob have zero access to new team-1 ---
