@@ -1,0 +1,99 @@
+tests:
+  # --- High-churn spawn stress (ate-controller / atelet / ateworker) ---
+  - name: spawn_200_actors_pprof_contention
+    type: locust
+    description: "Pprof v1.1.0 discovery (contention): Spawn 200 actors at concurrency 25 on 200 workers, gvisor"
+    targetCluster: dev
+    file: /app/tests/spawn.py,/app/shapes/spawn_shape.py
+    duration: 10m
+    users: 1
+    workerCount: 200
+    workerWaitTimeout: "600"
+    actorCPU: "100m"
+    actorMemory: "128Mi"
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+      - "--pprof=contention"
+    flags:
+      - "--total-actors"
+      - "200"
+      - "--spawn-concurrency"
+      - "25"
+      - "--actor-deadline"
+      - "180"
+    observers:
+      - name: control_plane_pprof
+        type: pprof
+        config:
+          namespace: ate-system
+          interval: 30s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+            - mutex
+            - block
+            - threadcreate
+
+  # --- High-QPS atenet-router ingress stress (100 resident glutton actors) ---
+  - name: glutton_router_qps_100u_pprof_contention
+    type: locust
+    description: "Pprof v1.1.0 discovery (contention): High-QPS resident Glutton pings (100 users on 100 workers, lifecycle=none) through atenet-router for 5m, gvisor"
+    targetCluster: dev
+    file: /app/tests/glutton.py
+    duration: 5m
+    users: 100
+    workerCount: 100
+    workerWaitTimeout: "420"
+    actorCPU: "100m"
+    actorMemory: "128Mi"
+    ateArgs:
+      - "--rollout-timeout"
+      - "300s"
+      - "--pprof=contention"
+    flags:
+      - "--lifecycle-mode"
+      - "none"
+      - "--min-wait-time"
+      - "0.0"
+      - "--max-wait-time"
+      - "0.0"
+      - "--min-live-time"
+      - "0.0"
+      - "--max-live-time"
+      - "0.0"
+      - "--trace-probability"
+      - "0.002"
+    observers:
+      - name: control_plane_pprof
+        type: pprof
+        config:
+          namespace: ate-system
+          interval: 30s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+            - mutex
+            - block
+            - threadcreate
+      - name: worker_pprof
+        type: pprof
+        config:
+          namespace: benchmark-workloads
+          label_selector: ate.dev/worker-pool
+          interval: 120s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+            - mutex
+            - block
+            - threadcreate
