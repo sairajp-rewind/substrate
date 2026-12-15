@@ -158,15 +158,15 @@ func TestGetActorTemplate(t *testing.T) {
 	}
 }
 
-// Getting an actor template that doesn't exist fails with NOT_FOUND.
+// Getting an actor template that doesn't exist fails with PERMISSION_DENIED.
 func TestGetActorTemplate_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
 
 	_, err := h.Control.GetActorTemplate(t.Context(), &ateapi.GetActorTemplateRequest{ActorTemplate: &ateapi.ObjectRef{Atespace: as, Name: "tmpl-missing"}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("GetActorTemplate of a missing template = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActorTemplate of a missing template = %v, want PermissionDenied", err)
 	}
 }
 
@@ -284,8 +284,8 @@ func TestListActorTemplates_AtespaceNotFound(t *testing.T) {
 }
 
 // Deletes an existing actor template, retrying while the delete fails with
-// ABORTED. The response is the deleted resource, and a later Get fails
-// with NOT_FOUND.
+// ABORTED. The response is the deleted resource. A later Get fails with
+// PERMISSION_DENIED and ListActorTemplates returns empty.
 func TestDeleteActorTemplate(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -309,20 +309,27 @@ func TestDeleteActorTemplate(t *testing.T) {
 	if deleted.GetMetadata().GetDeleteTime() == nil {
 		t.Error("DeleteActorTemplate response has no delete_time")
 	}
-	if _, err := h.Control.GetActorTemplate(t.Context(), &ateapi.GetActorTemplateRequest{ActorTemplate: ref}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetActorTemplate after delete = %v, want NotFound", err)
+	if _, err := h.Control.GetActorTemplate(t.Context(), &ateapi.GetActorTemplateRequest{ActorTemplate: ref}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetActorTemplate after delete = %v, want PermissionDenied", err)
+	}
+	listed, err := h.Control.ListActorTemplates(t.Context(), &ateapi.ListActorTemplatesRequest{Atespace: as})
+	if err != nil {
+		t.Fatalf("ListActorTemplates: %v", err)
+	}
+	if diff := cmp.Diff(&ateapi.ListActorTemplatesResponse{}, listed, protocmp.Transform()); diff != "" {
+		t.Errorf("actor templates after delete (-want +got):\n%s", diff)
 	}
 }
 
-// Deleting an actor template that doesn't exist fails with NOT_FOUND.
+// Deleting an actor template that doesn't exist fails with PERMISSION_DENIED.
 func TestDeleteActorTemplate_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
 
 	_, err := h.Control.DeleteActorTemplate(t.Context(), &ateapi.DeleteActorTemplateRequest{ActorTemplate: &ateapi.ObjectRef{Atespace: as, Name: "tmpl-missing"}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("DeleteActorTemplate of a missing template = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("DeleteActorTemplate of a missing template = %v, want PermissionDenied", err)
 	}
 }
 
@@ -374,6 +381,9 @@ func TestDeleteActorTemplate_ValidationError(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 	as := h.CreateAtespace("team-a")
+	if _, err := h.Control.CreateActorTemplate(t.Context(), &ateapi.CreateActorTemplateRequest{ActorTemplate: templateSpec(as, "tmpl-a")}); err != nil {
+		t.Fatalf("CreateActorTemplate: %v", err)
+	}
 
 	for _, tc := range []struct {
 		name   string
