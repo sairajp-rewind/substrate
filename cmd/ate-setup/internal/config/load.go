@@ -433,8 +433,8 @@ func validateResolved(cfg *Config, r *Resolved) error {
 		return &InvalidError{Value: size, Want: ClusterSizeSize0 + " or " + ClusterSizeSize10}
 	}
 
-	if pprofVal, _ := r.Value("pprof"); cfg.Pprof != PprofOff && cfg.Pprof != PprofOn && cfg.Pprof != PprofContention {
-		return &InvalidError{Value: pprofVal, Want: PprofOff + ", " + PprofOn + " or " + PprofContention}
+	if pprofVal, _ := r.Value("pprof"); cfg.Pprof != PprofOff && cfg.Pprof != PprofOn && cfg.Pprof != PprofContention && cfg.Pprof != PprofMutex && cfg.Pprof != PprofContention10ms {
+		return &InvalidError{Value: pprofVal, Want: strings.Join([]string{PprofOff, PprofOn, PprofContention, PprofMutex, PprofContention10ms}, ", ")}
 	}
 
 	// The router and ate-api-server reject a malformed ID at startup; catch it

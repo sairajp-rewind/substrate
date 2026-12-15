@@ -71,6 +71,10 @@ const pprofComponent = installDir + "/components/pprof"
 // control plane apply under --pprof=contention.
 const pprofContentionComponent = installDir + "/components/pprof-contention"
 
+const pprofMutexComponent = installDir + "/components/pprof-mutex"
+
+const pprofContention10msComponent = installDir + "/components/pprof-contention-10ms"
+
 // components lists the kustomize components every control plane apply is
 // composed with. Each patch targets its workloads by name, and kustomize leaves
 // a stream alone when nothing in it matches, so composing a manifest that
@@ -91,11 +95,16 @@ func (e *Env) components() []string {
 	if e.Cfg.CordonSystemInfraComponents {
 		components = append(components, e.Cfg.Path(cordonSystemInfraComponent))
 	}
-	if e.Cfg.Pprof == config.PprofOn || e.Cfg.Pprof == config.PprofContention {
+	if e.Cfg.Pprof == config.PprofOn || e.Cfg.Pprof == config.PprofContention || e.Cfg.Pprof == config.PprofMutex || e.Cfg.Pprof == config.PprofContention10ms {
 		components = append(components, e.Cfg.Path(pprofComponent))
 	}
-	if e.Cfg.Pprof == config.PprofContention {
+	switch e.Cfg.Pprof {
+	case config.PprofContention:
 		components = append(components, e.Cfg.Path(pprofContentionComponent))
+	case config.PprofMutex:
+		components = append(components, e.Cfg.Path(pprofMutexComponent))
+	case config.PprofContention10ms:
+		components = append(components, e.Cfg.Path(pprofContention10msComponent))
 	}
 	return components
 }

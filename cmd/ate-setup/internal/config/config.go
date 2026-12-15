@@ -53,9 +53,11 @@ const (
 	ClusterSizeSize10 = "size10"
 
 	// Pprof profiling modes for ATE_INSTALL_PPROF (--pprof).
-	PprofOff        = "off"
-	PprofOn         = "on"
-	PprofContention = "contention"
+	PprofOff            = "off"
+	PprofOn             = "on"
+	PprofContention     = "contention"
+	PprofMutex          = "mutex"
+	PprofContention10ms = "contention-10ms"
 )
 
 // DefaultRolloutTimeout is the default wait timeout for workload rollouts.

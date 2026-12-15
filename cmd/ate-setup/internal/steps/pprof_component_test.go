@@ -101,8 +101,16 @@ func checkPprofContainer(t *testing.T, workload string, c corev1.Container, want
 
 func checkPprofTargets(t *testing.T, in systemInstall, workloads map[string][]corev1.Container, cfg config.Config) {
 	t.Helper()
-	wantPprof := cfg.Pprof == config.PprofOn || cfg.Pprof == config.PprofContention
-	wantContention := cfg.Pprof == config.PprofContention
+	wantPprof := cfg.Pprof == config.PprofOn || cfg.Pprof == config.PprofContention || cfg.Pprof == config.PprofMutex || cfg.Pprof == config.PprofContention10ms
+	wantBlockRate := ""
+	switch cfg.Pprof {
+	case config.PprofContention:
+		wantBlockRate = "1000000"
+	case config.PprofMutex:
+		wantBlockRate = "0"
+	case config.PprofContention10ms:
+		wantBlockRate = "10000000"
+	}
 	obs := findPolicyByName(t, in.policies, "ate-system-observability")
 	credPod := in.pod(t, "k8s-credential-provider")
 	if mustSelector(t, &obs.Spec.PodSelector).Matches(labels.Set(credPod.labels)) {
@@ -120,13 +128,13 @@ func checkPprofTargets(t *testing.T, in systemInstall, workloads map[string][]co
 		ctrlEnv["ATE_PPROF_LISTEN_ADDR"] = ":6060"
 		ctrlEnv["ATE_WORKER_PPROF"] = "true"
 	}
-	if wantContention {
+	if wantBlockRate != "" {
 		grpcEnv["ATE_PPROF_MUTEX_FRACTION"] = "10"
-		grpcEnv["ATE_PPROF_BLOCK_RATE"] = "1000000"
+		grpcEnv["ATE_PPROF_BLOCK_RATE"] = wantBlockRate
 		ctrlEnv["ATE_PPROF_MUTEX_FRACTION"] = "10"
-		ctrlEnv["ATE_PPROF_BLOCK_RATE"] = "1000000"
+		ctrlEnv["ATE_PPROF_BLOCK_RATE"] = wantBlockRate
 		ctrlEnv["ATE_WORKER_PPROF_MUTEX_FRACTION"] = "10"
-		ctrlEnv["ATE_WORKER_PPROF_BLOCK_RATE"] = "1000000"
+		ctrlEnv["ATE_WORKER_PPROF_BLOCK_RATE"] = wantBlockRate
 	}
 
 	targets := []struct {
@@ -188,8 +196,12 @@ func TestPprofComponents(t *testing.T) {
 	}{
 		{"gke-envoy", config.Config{Router: config.RouterEnvoy, Pprof: config.PprofOn}, true},
 		{"gke-envoy-contention", config.Config{Router: config.RouterEnvoy, Pprof: config.PprofContention}, false},
+		{"gke-envoy-mutex", config.Config{Router: config.RouterEnvoy, Pprof: config.PprofMutex}, false},
+		{"gke-envoy-contention-10ms", config.Config{Router: config.RouterEnvoy, Pprof: config.PprofContention10ms}, false},
 		{"gke-agentgateway-contention", config.Config{Router: config.RouterAgentgateway, Pprof: config.PprofContention}, false},
 		{"gke-envoy-fake-contention", config.Config{Router: config.RouterEnvoy, FakeDataPlane: true, Pprof: config.PprofContention}, false},
+		{"gke-envoy-fake-mutex", config.Config{Router: config.RouterEnvoy, FakeDataPlane: true, Pprof: config.PprofMutex}, false},
+		{"gke-envoy-fake-contention-10ms", config.Config{Router: config.RouterEnvoy, FakeDataPlane: true, Pprof: config.PprofContention10ms}, false},
 	}
 
 	for _, tc := range cases {
