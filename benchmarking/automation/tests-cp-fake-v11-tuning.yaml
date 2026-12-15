@@ -50,7 +50,7 @@ tests:
             - threadcreate
 
   # --- Arm E: --pprof=contention-10ms (mutex=10, block=10ms) ---
-  - name: ateapi_cold_resume_pause_fake_1x8cpu_size10_pprof_contention_10ms
+  - name: ateapi_cold_resume_pause_fake_1x8cpu_size10_pprof_block_10ms
     type: locust
     description: "Pprof v1.1.0 tuning (contention 10ms: mutex=10, block=10ms): ate-api-server cold resume on fake data plane, 1x8 CPU, size10 Postgres, ladder 750-2500/s"
     targetCluster: dev

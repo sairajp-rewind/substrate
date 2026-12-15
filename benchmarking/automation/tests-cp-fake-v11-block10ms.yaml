@@ -1,0 +1,51 @@
+tests:
+  # --- Arm E only: --pprof=contention-10ms (mutex=10, block=10ms) ---
+  - name: ateapi_cold_resume_pause_fake_1x8cpu_size10_pprof_block_10ms
+    type: locust
+    description: "Pprof v1.1.0 tuning (contention 10ms: mutex=10, block=10ms): ate-api-server cold resume on fake data plane, 1x8 CPU, size10 Postgres, ladder 750-2500/s"
+    targetCluster: dev
+    file: /app/tests/resumepaused.py,/app/shapes/ladder_shape.py
+    duration: 23m
+    users: 3000
+    workerCount: 200
+    actorCPU: "5m"
+    actorMemory: "5Mi"
+    runnerCpu: "8"
+    runnerMemory: "2Gi"
+    isolate:
+      delay: 150ms
+    ateArgs:
+      - "--cluster-size=size10"
+      - "--cordon-system-infra-components"
+      - "--rollout-timeout"
+      - "300s"
+      - "--pprof=contention-10ms"
+    controlPlane:
+      apiServer:
+        replicas: 1
+        cpu: 8
+        memory: 4Gi
+        poolMaxConns: 64
+      postgres:
+        args:
+          - track_wal_io_timing=on
+    flags:
+      - "--ladder-spawn-rate"
+      - "3000"
+      - "--ladder"
+      - "3000:3m@750,3000:3m@1000,3000:3m@1250,3000:3m@1500,3000:3m@1750,3000:3m@2000,3000:3m@2500"
+    observers:
+      - name: control_plane_pprof
+        type: pprof
+        config:
+          namespace: ate-system
+          interval: 30s
+          duration: 10s
+          profiles:
+            - profile
+            - allocs
+            - heap
+            - goroutine
+            - mutex
+            - block
+            - threadcreate
