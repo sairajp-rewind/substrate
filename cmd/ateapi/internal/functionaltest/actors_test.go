@@ -252,7 +252,7 @@ func TestCreateActor_TemplateNotFound(t *testing.T) {
 }
 
 // Creating an actor in an atespace that doesn't exist fails with
-// FAILED_PRECONDITION.
+// PERMISSION_DENIED.
 func TestCreateActor_AtespaceNotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -265,8 +265,8 @@ func TestCreateActor_AtespaceNotFound(t *testing.T) {
 		Metadata:      &ateapi.ResourceMetadata{Atespace: "team-missing", Name: "actor-a"},
 		ActorTemplate: &ateapi.ObjectRef{Atespace: as, Name: tmpl.GetMetadata().GetName()},
 	}})
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Errorf("CreateActor in a missing atespace = %v, want FailedPrecondition", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("CreateActor in a missing atespace = %v, want PermissionDenied", err)
 	}
 	listed, err := h.Control.ListActors(t.Context(), &ateapi.ListActorsRequest{})
 	if err != nil {
@@ -421,18 +421,15 @@ func TestListActors_InvalidPageToken(t *testing.T) {
 	}
 }
 
-// Listing actors in an atespace that doesn't exist succeeds with an empty
-// list.
+// Listing actors in an atespace that doesn't exist fails with
+// PERMISSION_DENIED.
 func TestListActors_AtespaceNotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 
-	listed, err := h.Control.ListActors(t.Context(), &ateapi.ListActorsRequest{Atespace: "team-missing"})
-	if err != nil {
-		t.Fatalf("ListActors in a missing atespace: %v", err)
-	}
-	if diff := cmp.Diff(&ateapi.ListActorsResponse{}, listed, protocmp.Transform()); diff != "" {
-		t.Errorf("ListActors in a missing atespace (-want +got):\n%s", diff)
+	_, err := h.Control.ListActors(t.Context(), &ateapi.ListActorsRequest{Atespace: "team-missing"})
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("ListActors in a missing atespace = %v, want PermissionDenied", err)
 	}
 }
 

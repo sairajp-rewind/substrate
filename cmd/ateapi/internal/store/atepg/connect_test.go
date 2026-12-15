@@ -222,8 +222,9 @@ func TestConnectUsesConfiguredSchema(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Connect failed: %v", err)
 	}
-	defer persistence.pool.Close()
-	defer persistence.Close()
+	t.Cleanup(persistence.pool.Close)
+	t.Cleanup(persistence.Close)
+	setTestPolicyManager(t, persistence)
 
 	if _, err := persistence.CreateAtespace(ctx, newTestAtespace("schema-test")); err != nil {
 		t.Fatalf("creating atespace in configured schema: %v", err)
@@ -342,8 +343,9 @@ func TestConnectSeparatesRuntimeAndDDLPrivileges(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Connect failed: %v", err)
 	}
-	defer p.pool.Close()
-	defer p.Close()
+	t.Cleanup(p.pool.Close)
+	t.Cleanup(p.Close)
+	setTestPolicyManager(t, p)
 	if got := p.pool.Config().MaxConns; got != 20 {
 		t.Fatalf("read/write pool MaxConns = %d, want 20", got)
 	}

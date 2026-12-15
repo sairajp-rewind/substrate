@@ -101,8 +101,8 @@ func TestCreateAtespace_ValidationError(t *testing.T) {
 // Creating an atespace as a principal no access policy names fails with
 // PERMISSION_DENIED. Granted the viewer role by the global access policy,
 // the principal still fails with PERMISSION_DENIED. In both cases no
-// atespace is created: getting it fails with NOT_FOUND. Granted the owner
-// role instead, the principal eventually creates the atespace (OK).
+// atespace is created: getting it fails with PERMISSION_DENIED. Granted the
+// owner role instead, the principal eventually creates the atespace (OK).
 func TestCreateAtespace_Authorization(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -119,8 +119,8 @@ func TestCreateAtespace_Authorization(t *testing.T) {
 		if err := create(); status.Code(err) != codes.PermissionDenied {
 			t.Errorf("CreateAtespace holding %s = %v, want PermissionDenied", holding, err)
 		}
-		if _, err := h.Control.GetAtespace(t.Context(), &ateapi.GetAtespaceRequest{Atespace: ref}); status.Code(err) != codes.NotFound {
-			t.Errorf("GetAtespace after a refused create holding %s = %v, want NotFound", holding, err)
+		if _, err := h.Control.GetAtespace(t.Context(), &ateapi.GetAtespaceRequest{Atespace: ref}); status.Code(err) != codes.PermissionDenied {
+			t.Errorf("GetAtespace after a refused create holding %s = %v, want PermissionDenied", holding, err)
 		}
 	}
 
@@ -152,14 +152,14 @@ func TestGetAtespace(t *testing.T) {
 	}
 }
 
-// Getting an atespace that doesn't exist fails with NOT_FOUND.
+// Getting an atespace that doesn't exist fails with PERMISSION_DENIED.
 func TestGetAtespace_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 
 	_, err := h.Control.GetAtespace(t.Context(), &ateapi.GetAtespaceRequest{Atespace: &ateapi.ObjectRef{Name: "team-missing"}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("GetAtespace of a missing atespace = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetAtespace of a missing atespace = %v, want PermissionDenied", err)
 	}
 }
 
@@ -168,6 +168,7 @@ func TestGetAtespace_NotFound(t *testing.T) {
 func TestGetAtespace_ValidationError(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
+	as := h.CreateAtespace("team-a")
 
 	for _, tc := range []struct {
 		name   string
@@ -181,7 +182,7 @@ func TestGetAtespace_ValidationError(t *testing.T) {
 		},
 		{
 			name:   "a ref that sets atespace, which an atespace's ref must leave empty",
-			req:    &ateapi.GetAtespaceRequest{Atespace: &ateapi.ObjectRef{Name: "team-a", Atespace: "team-b"}},
+			req:    &ateapi.GetAtespaceRequest{Atespace: &ateapi.ObjectRef{Name: as, Atespace: "team-b"}},
 			prefix: "atespace.atespace: Forbidden",
 		},
 	} {
@@ -343,8 +344,8 @@ func TestListAtespaces_Authorization(t *testing.T) {
 	}
 }
 
-// Deletes an empty atespace. The response is the deleted atespace, and a
-// later Get fails with NOT_FOUND.
+// Deletes an empty atespace. The response is the deleted atespace. A later
+// Get fails with PERMISSION_DENIED and ListAtespaces returns empty.
 func TestDeleteAtespace(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -366,26 +367,33 @@ func TestDeleteAtespace(t *testing.T) {
 	if deleted.GetMetadata().GetDeleteTime() == nil {
 		t.Error("DeleteAtespace response has no delete_time")
 	}
-	if _, err := h.Control.GetAtespace(t.Context(), &ateapi.GetAtespaceRequest{Atespace: ref}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetAtespace after delete = %v, want NotFound", err)
+	if _, err := h.Control.GetAtespace(t.Context(), &ateapi.GetAtespaceRequest{Atespace: ref}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetAtespace after delete = %v, want PermissionDenied", err)
+	}
+	listed, err := h.Control.ListAtespaces(t.Context(), &ateapi.ListAtespacesRequest{})
+	if err != nil {
+		t.Fatalf("ListAtespaces: %v", err)
+	}
+	if diff := cmp.Diff(&ateapi.ListAtespacesResponse{}, listed, protocmp.Transform()); diff != "" {
+		t.Errorf("atespaces after delete (-want +got):\n%s", diff)
 	}
 }
 
-// Deleting an atespace that doesn't exist fails with NOT_FOUND.
+// Deleting an atespace that doesn't exist fails with PERMISSION_DENIED.
 func TestDeleteAtespace_NotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 
 	_, err := h.Control.DeleteAtespace(t.Context(), &ateapi.DeleteAtespaceRequest{Atespace: &ateapi.ObjectRef{Name: "team-missing"}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("DeleteAtespace of a missing atespace = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("DeleteAtespace of a missing atespace = %v, want PermissionDenied", err)
 	}
 }
 
 // Deleting an atespace with the wrong UID, with only the wrong version, or with
 // the right UID but the wrong version fails with ABORTED and leaves it
 // unchanged. With the right UID and version the delete succeeds, and deleting
-// it again fails with NOT_FOUND.
+// it again fails with PERMISSION_DENIED.
 func TestDeleteAtespace_WithPreconditions(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -422,8 +430,8 @@ func TestDeleteAtespace_WithPreconditions(t *testing.T) {
 		t.Fatalf("DeleteAtespace with the right uid and version: %v", err)
 	}
 	_, err = h.Control.DeleteAtespace(t.Context(), &ateapi.DeleteAtespaceRequest{Atespace: ref, Options: &ateapi.DeleteOptions{Uid: uid, Version: version}})
-	if status.Code(err) != codes.NotFound {
-		t.Errorf("DeleteAtespace after delete = %v, want NotFound", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("DeleteAtespace after delete = %v, want PermissionDenied", err)
 	}
 }
 
@@ -466,6 +474,7 @@ func TestDeleteAtespace_HasChildren(t *testing.T) {
 func TestDeleteAtespace_ValidationError(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
+	as := h.CreateAtespace("team-a")
 
 	for _, tc := range []struct {
 		name   string
@@ -479,13 +488,13 @@ func TestDeleteAtespace_ValidationError(t *testing.T) {
 		},
 		{
 			name:   "a ref that sets atespace, which an atespace's ref must leave empty",
-			req:    &ateapi.DeleteAtespaceRequest{Atespace: &ateapi.ObjectRef{Name: "team-a", Atespace: "team-b"}},
+			req:    &ateapi.DeleteAtespaceRequest{Atespace: &ateapi.ObjectRef{Name: as, Atespace: "team-b"}},
 			prefix: "atespace.atespace: Forbidden",
 		},
 		{
 			name: "a precondition uid that is not a UUID",
 			req: &ateapi.DeleteAtespaceRequest{
-				Atespace: &ateapi.ObjectRef{Name: "team-a"},
+				Atespace: &ateapi.ObjectRef{Name: as},
 				Options:  &ateapi.DeleteOptions{Uid: "not-a-uuid"},
 			},
 			prefix: "options.uid: Invalid value",
@@ -548,7 +557,7 @@ func TestDeleteAtespace_Authorization(t *testing.T) {
 }
 
 // Deletes an empty atespace while another atespace holds an actor template.
-// The request succeeds (OK), and a later Get fails with NOT_FOUND.
+// The request succeeds (OK), and a later Get fails with PERMISSION_DENIED.
 func TestDeleteAtespace_OtherAtespaceNotEmpty(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
@@ -566,7 +575,7 @@ func TestDeleteAtespace_OtherAtespaceNotEmpty(t *testing.T) {
 	if _, err := h.Control.DeleteAtespace(t.Context(), &ateapi.DeleteAtespaceRequest{Atespace: ref}); err != nil {
 		t.Fatalf("DeleteAtespace: %v", err)
 	}
-	if _, err := h.Control.GetAtespace(t.Context(), &ateapi.GetAtespaceRequest{Atespace: ref}); status.Code(err) != codes.NotFound {
-		t.Errorf("GetAtespace after delete = %v, want NotFound", err)
+	if _, err := h.Control.GetAtespace(t.Context(), &ateapi.GetAtespaceRequest{Atespace: ref}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("GetAtespace after delete = %v, want PermissionDenied", err)
 	}
 }

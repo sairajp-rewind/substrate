@@ -120,14 +120,14 @@ func TestCreateActorTemplate_ValidationError(t *testing.T) {
 }
 
 // Creating an actor template in an atespace that doesn't exist fails with
-// FAILED_PRECONDITION, and no template is created.
+// PERMISSION_DENIED, and no template is created.
 func TestCreateActorTemplate_AtespaceNotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 
 	_, err := h.Control.CreateActorTemplate(t.Context(), &ateapi.CreateActorTemplateRequest{ActorTemplate: templateSpec("team-missing", "tmpl-a")})
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Errorf("CreateActorTemplate in a missing atespace = %v, want FailedPrecondition", err)
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("CreateActorTemplate in a missing atespace = %v, want PermissionDenied", err)
 	}
 	listed, err := h.Control.ListActorTemplates(t.Context(), &ateapi.ListActorTemplatesRequest{})
 	if err != nil {
@@ -268,18 +268,15 @@ func TestListActorTemplates_InvalidPageToken(t *testing.T) {
 	}
 }
 
-// Listing actor templates in an atespace that doesn't exist succeeds with an
-// empty list.
+// Listing actor templates in an atespace that doesn't exist fails with
+// PERMISSION_DENIED.
 func TestListActorTemplates_AtespaceNotFound(t *testing.T) {
 	t.Parallel()
 	h := harness.New(t)
 
-	listed, err := h.Control.ListActorTemplates(t.Context(), &ateapi.ListActorTemplatesRequest{Atespace: "team-missing"})
-	if err != nil {
-		t.Fatalf("ListActorTemplates in a missing atespace: %v", err)
-	}
-	if diff := cmp.Diff(&ateapi.ListActorTemplatesResponse{}, listed, protocmp.Transform()); diff != "" {
-		t.Errorf("ListActorTemplates in a missing atespace (-want +got):\n%s", diff)
+	_, err := h.Control.ListActorTemplates(t.Context(), &ateapi.ListActorTemplatesRequest{Atespace: "team-missing"})
+	if status.Code(err) != codes.PermissionDenied {
+		t.Errorf("ListActorTemplates in a missing atespace = %v, want PermissionDenied", err)
 	}
 }
 

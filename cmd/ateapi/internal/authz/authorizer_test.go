@@ -43,7 +43,7 @@ func TestContextualTuples(t *testing.T) {
 		{
 			name:   "atespace",
 			object: AtespaceObject("team-a"),
-			want:   []*openfgav1.TupleKey{parentGlobal("atespace:team-a")},
+			want:   nil,
 		},
 		{
 			name:   "worker",
@@ -63,17 +63,17 @@ func TestContextualTuples(t *testing.T) {
 		{
 			name:   "actor",
 			object: ActorObject("team-a", "runner"),
-			want:   []*openfgav1.TupleKey{parentGlobal("atespace:team-a")},
+			want:   nil,
 		},
 		{
 			name:   "actor template",
 			object: ActorTemplateObject("shared", "tmpl"),
-			want:   []*openfgav1.TupleKey{parentGlobal("atespace:shared")},
+			want:   nil,
 		},
 		{
 			name:   "tag",
 			object: TagObject("team-a", "v1"),
-			want:   []*openfgav1.TupleKey{parentGlobal("atespace:team-a")},
+			want:   nil,
 		},
 		{
 			name:   "external volume",
@@ -84,13 +84,16 @@ func TestContextualTuples(t *testing.T) {
 			},
 		},
 		{
-			name:   "parent of an escaped actor is the atespace's own object",
-			object: ActorObject("a/b", "c"),
-			want:   []*openfgav1.TupleKey{parentGlobal(AtespaceObject("a/b"))},
+			name:   "parent of an escaped external volume is the atespace's own object",
+			object: ExternalVolumeObject("a/b", "c"),
+			want: []*openfgav1.TupleKey{
+				parentAtespace(AtespaceObject("a/b"), ExternalVolumeObject("a/b", "c")),
+				parentGlobal(AtespaceObject("a/b")),
+			},
 		},
 		{
-			name:   "actor without an atespace separator has no parent",
-			object: "actor:runner",
+			name:   "external volume without an atespace separator has no parent",
+			object: "external_volume:vol",
 			want:   nil,
 		},
 	}

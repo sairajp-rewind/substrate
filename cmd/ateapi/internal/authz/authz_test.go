@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
@@ -36,6 +37,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"k8s.io/apimachinery/pkg/util/wait"
 
+	"go.ate.dev/substrate/api/ateapi/v1"
 	"go.ate.dev/substrate/cmd/ateapi/internal/store/dockerenv"
 	"go.ate.dev/substrate/internal/apierror"
 	"go.ate.dev/substrate/internal/principal"
@@ -439,6 +441,21 @@ func writeTestTuple(t *testing.T, ctx context.Context, pool *pgxpool.Pool, pm *P
 	}
 }
 
+func linkTestAtespace(t *testing.T, ctx context.Context, pool *pgxpool.Pool, pm *PolicyManager, name string) {
+	t.Helper()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("pool.Begin failed: %v", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := pm.LinkAtespace(ctx, tx, name); err != nil {
+		t.Fatalf("LinkAtespace(%s) failed: %v", name, err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("tx.Commit failed: %v", err)
+	}
+}
+
 func linkTestAtespacedResource(t *testing.T, ctx context.Context, pool *pgxpool.Pool, pm *PolicyManager, atespace, object string) {
 	t.Helper()
 	tx, err := pool.Begin(ctx)
@@ -510,12 +527,13 @@ func TestAuthorizerAndPolicyManager_RuntimeChecks(t *testing.T) {
 		t.Errorf("expected bob to be denied can_list_atespaces, got %v", err)
 	}
 
-	// 4. ContextualTuples links parent_global dynamically at Check time:
+	// 4. Stored parent_global links allow inheritance from global:root:
 	// - Global owner (alice) inherits can_get, can_delete, can_create_actor on atespace:team-x.
 	// - Unprivileged user (bob) is denied on all of them.
+	linkTestAtespace(t, ctx, pool, policyManager, "team-x")
 	for _, rel := range []string{RelationCanGet, RelationCanDelete, "can_create_actor"} {
 		if err := authorizer.Check(aliceCtx, rel, AtespaceObject("team-x")); err != nil {
-			t.Errorf("expected global owner alice allowed %s on team-x via contextual tuples, got %v", rel, err)
+			t.Errorf("expected global owner alice allowed %s on team-x via parent_global, got %v", rel, err)
 		}
 		if err := authorizer.Check(bobCtx, rel, AtespaceObject("team-x")); apierror.Code(err) != codes.PermissionDenied {
 			t.Errorf("expected bob denied %s on team-x, got %v", rel, err)
@@ -528,23 +546,92 @@ func TestAuthorizerAndPolicyManager_RuntimeChecks(t *testing.T) {
 		t.Errorf("expected bob allowed can_get on team-x, got %v", err)
 	}
 
-	// 6. PolicyManager.DeleteAtespacePolicies requires a transaction, and
-	// removes all tuples on team-x when committed.
+	// 6. PolicyManager.DeleteAtespacePolicies requires a transaction,
+	// ReconcileAtespaceBindings and DeleteAtespacePolicies preserve
+	// parent_global, and DeleteAtespaceTuples removes both bindings and
+	// parent_global.
 	if err := policyManager.DeleteAtespacePolicies(ctx, nil, "team-x"); !errors.Is(err, ErrNilTransaction) {
 		t.Fatalf("DeleteAtespacePolicies with nil tx = %v, want ErrNilTransaction", err)
 	}
-	txDel, err := pool.Begin(ctx)
-	if err != nil {
-		t.Fatalf("pool.Begin failed: %v", err)
+	readTeamXTuples := func() []*openfgav1.TupleKey {
+		t.Helper()
+		txRead, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatalf("pool.Begin failed: %v", err)
+		}
+		defer func() { _ = txRead.Rollback(ctx) }()
+		tuples, err := policyManager.readObjectTuples(ContextWithTx(ctx, txRead), AtespaceObject("team-x"))
+		if err != nil {
+			t.Fatalf("readObjectTuples failed: %v", err)
+		}
+		return tuples
 	}
-	if err := policyManager.DeleteAtespacePolicies(ctx, txDel, "team-x"); err != nil {
-		t.Fatalf("DeleteAtespacePolicies failed: %v", err)
+	hasParentGlobal := func(tuples []*openfgav1.TupleKey) bool {
+		for _, tk := range tuples {
+			if tk.GetUser() == GlobalRootObject && tk.GetRelation() == RelationParentGlobal && tk.GetObject() == AtespaceObject("team-x") {
+				return true
+			}
+		}
+		return false
 	}
-	if err := txDel.Commit(ctx); err != nil {
-		t.Fatalf("txDel.Commit failed: %v", err)
+	runTx := func(name string, fn func(pgx.Tx) error) {
+		t.Helper()
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatalf("%s: pool.Begin failed: %v", name, err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if err := fn(tx); err != nil {
+			t.Fatalf("%s failed: %v", name, err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatalf("%s: tx.Commit failed: %v", name, err)
+		}
+	}
+	runTx("reconcile create policy", func(tx pgx.Tx) error {
+		return policyManager.ReconcileAtespaceBindings(ctx, tx, "team-x", []*ateapi.Binding{
+			{Role: RoleEditor, Members: []string{"user:bob"}},
+		})
+	})
+	if tuples := readTeamXTuples(); !hasParentGlobal(tuples) {
+		t.Fatalf("ReconcileAtespaceBindings create removed parent_global; tuples = %v", tuples)
+	}
+	runTx("reconcile update policy", func(tx pgx.Tx) error {
+		return policyManager.ReconcileAtespaceBindings(ctx, tx, "team-x", []*ateapi.Binding{
+			{Role: RoleViewer, Members: []string{"user:carol"}},
+		})
+	})
+	if tuples := readTeamXTuples(); !hasParentGlobal(tuples) {
+		t.Fatalf("ReconcileAtespaceBindings update removed parent_global; tuples = %v", tuples)
+	}
+	runTx("delete atespace policies", func(tx pgx.Tx) error {
+		return policyManager.DeleteAtespacePolicies(ctx, tx, "team-x")
+	})
+	if tuples := readTeamXTuples(); !hasParentGlobal(tuples) {
+		t.Fatalf("DeleteAtespacePolicies removed parent_global; tuples = %v", tuples)
 	}
 	if err := authorizer.Check(bobCtx, RelationCanGet, AtespaceObject("team-x")); apierror.Code(err) != codes.PermissionDenied {
 		t.Errorf("expected bob's direct tuple removed after DeleteAtespacePolicies, got %v", err)
+	}
+	if err := authorizer.Check(aliceCtx, RelationCanGet, AtespaceObject("team-x")); err != nil {
+		t.Errorf("expected global owner alice still allowed can_get after DeleteAtespacePolicies, got %v", err)
+	}
+	runTx("re-seed editor", func(tx pgx.Tx) error {
+		return policyManager.ReconcileAtespaceBindings(ctx, tx, "team-x", []*ateapi.Binding{
+			{Role: RoleEditor, Members: []string{"user:bob"}},
+		})
+	})
+	runTx("delete atespace tuples", func(tx pgx.Tx) error {
+		return policyManager.DeleteAtespaceTuples(ctx, tx, "team-x")
+	})
+	if tuples := readTeamXTuples(); len(tuples) != 0 {
+		t.Fatalf("DeleteAtespaceTuples left tuples behind: %v", tuples)
+	}
+	if err := authorizer.Check(bobCtx, RelationCanGet, AtespaceObject("team-x")); apierror.Code(err) != codes.PermissionDenied {
+		t.Errorf("expected bob denied after DeleteAtespaceTuples, got %v", err)
+	}
+	if err := authorizer.Check(aliceCtx, RelationCanGet, AtespaceObject("team-x")); apierror.Code(err) != codes.PermissionDenied {
+		t.Errorf("expected alice denied after DeleteAtespaceTuples, got %v", err)
 	}
 
 	// 6b. LinkAtespacedResource and UnlinkAtespacedResource round-trip a
@@ -755,6 +842,14 @@ func TestPolicyManager_NilTransaction(t *testing.T) {
 		{
 			name: "UnlinkAtespacedResource",
 			fn:   func() error { return pm.UnlinkAtespacedResource(ctx, nil, "team-a", ActorObject("team-a", "runner")) },
+		},
+		{
+			name: "LinkAtespace",
+			fn:   func() error { return pm.LinkAtespace(ctx, nil, "team-a") },
+		},
+		{
+			name: "DeleteAtespaceTuples",
+			fn:   func() error { return pm.DeleteAtespaceTuples(ctx, nil, "team-a") },
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
