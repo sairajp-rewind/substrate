@@ -114,6 +114,113 @@ class SummarizeTest(unittest.TestCase):
         self.assertAlmostEqual(got["pg_cache_hit_ratio"], 0.99)
         self.assertAlmostEqual(got["pg_blks_read_per_s"], 10 / 145)
 
+    def test_openfga_cache_metrics(self):
+        got = self.summarize([
+            ("openfga_check_cache_hit_count", value(800)),
+            ("openfga_check_cache_total_count", value(1000)),
+            ("openfga_tuples_cache_hit_count", value(1900)),
+            ("openfga_tuples_cache_total_count", value(2000)),
+            ("openfga_cache_item_count", value(4200)),
+        ])
+        self.assertAlmostEqual(got["openfga_check_cache_hit_ratio"], 0.8)
+        self.assertAlmostEqual(got["openfga_check_cache_lookups_per_s"], 1000 / 145)
+        self.assertAlmostEqual(got["openfga_tuples_cache_hit_ratio"], 0.95)
+        self.assertAlmostEqual(got["openfga_tuples_cache_lookups_per_s"], 2000 / 145)
+        self.assertAlmostEqual(got["openfga_cache_items"], 4200.0)
+
+    def test_authz_check_and_write_and_table_metrics(self):
+        got = self.summarize([
+            ("ate_authz_check_duration_seconds_bucket", value(0.0025)),
+            ("ate_authz_check_duration_seconds_sum", value(3.0)),
+            ("ate_authz_check_duration_seconds_count", value(1500)),
+            ("ate_authz_write_duration_seconds_bucket", value(0.004)),
+            ("ate_authz_write_duration_seconds_sum", value(5.0)),
+            ("ate_authz_write_duration_seconds_count", value(1000)),
+            ("rpc_server_call_duration_seconds_bucket", value(0.015)),
+            ("rpc_server_call_duration_seconds_sum", value(10.0)),
+            ("rpc_server_call_duration_seconds_count", value(500)),
+            ('pg_stat_user_tables_n_live_tup{datname="atepg",relname="tuple"}', value(14002)),
+            ('pg_stat_user_tables_n_dead_tup{datname="atepg",relname="tuple"}', value(12)),
+            ('pg_stat_user_tables_n_live_tup{datname="atepg",relname="changelog"}', value(14005)),
+            ('pg_stat_user_tables_n_tup_ins{datname="atepg",relname="changelog"}', value(14005)),
+        ])
+        for stat in ("p50", "p90", "p95", "p99"):
+            self.assertAlmostEqual(got[f"authz_check_{stat}_ms"], 2.5)
+            self.assertAlmostEqual(got[f"authz_write_{stat}_ms"], 4.0)
+            self.assertAlmostEqual(got[f"create_rpc_server_{stat}_ms"], 15.0)
+        self.assertAlmostEqual(got["authz_check_mean_ms"], 2.0)
+        self.assertAlmostEqual(got["authz_checks_per_s"], 1500 / 145)
+        self.assertAlmostEqual(got["authz_write_mean_ms"], 5.0)
+        self.assertAlmostEqual(got["authz_write_count"], 1000.0)
+        self.assertAlmostEqual(got["create_rpc_server_mean_ms"], 20.0)
+        self.assertAlmostEqual(got["create_rpc_server_count"], 500.0)
+        self.assertEqual(got["pg_tuple_live_tuples"], 14002.0)
+        self.assertEqual(got["pg_tuple_dead_tuples"], 12.0)
+        self.assertEqual(got["pg_changelog_live_tuples"], 14005.0)
+        self.assertEqual(got["pg_changelog_inserts"], 14005.0)
+
+    def test_pause_and_create_server_windows(self):
+        seen_calls = []
+
+        def fake_get_json(url):
+            params = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
+            q = params["query"][0]
+            t = int(params["time"][0])
+            seen_calls.append((q, t))
+            if 'name="SuspendActorAsync"' in q and "locust_server_duration_milliseconds" in q:
+                return {"status": "success", "data": {"result": value(12.0)}}
+            if 'name="CreateActor"' in q and "locust_server_duration_milliseconds_bucket" in q:
+                return {"status": "success", "data": {"result": value(25.0)}}
+            if 'name="CreateActor"' in q and "locust_server_duration_milliseconds_sum" in q:
+                return {"status": "success", "data": {"result": value(250.0)}}
+            if 'name="CreateActor"' in q and "locust_server_duration_milliseconds_count" in q:
+                return {"status": "success", "data": {"result": value(10.0)}}
+            return {"status": "success", "data": {"result": []}}
+
+        with mock.patch.object(ladder_steps, "_get_json", fake_get_json):
+            got = ladder_steps.summarize("http://prom", self.STEP)
+
+        want_t = T0 + 175
+        steady_pause_qs = [
+            (q, t) for q, t in seen_calls
+            if 'name="SuspendActorAsync"' in q and "locust_server_duration_milliseconds" in q
+        ]
+        self.assertEqual(len(steady_pause_qs), 5)
+        for q, t in steady_pause_qs:
+            self.assertIn("[145s]", q)
+            self.assertEqual(t, want_t)
+
+        create_qs = [
+            (q, t) for q, t in seen_calls
+            if 'name="CreateActor"' in q and "locust_server_duration_milliseconds" in q
+        ]
+        self.assertEqual(len(create_qs), 6)
+        for q, t in create_qs:
+            self.assertIn(f"@ {T0}", q)
+            self.assertEqual(t, want_t)
+
+        for stat in ("p50", "p90", "p95", "p99", "mean"):
+            self.assertEqual(got[f"pause_server_{stat}_ms"], 12.0)
+            self.assertEqual(got[f"create_server_{stat}_ms"], 25.0)
+
+    def test_summarize_teardown(self):
+        with mock.patch.object(ladder_steps, "_get_json", prometheus([
+            ('rpc_method="substrate.ateapi.v1.Control/DeleteActor"', value(0.008)),
+            ("ate_authz_write_duration_seconds_bucket", value(0.003)),
+            ("ate_authz_write_duration_seconds_sum", value(3.0)),
+            ("ate_authz_write_duration_seconds_count", value(1000)),
+            ('ate_authz_relation="can_delete"', value(0.001)),
+            ('pg_stat_user_tables_n_dead_tup{datname="atepg",relname="tuple"}', value(14000)),
+        ])):
+            got = ladder_steps.summarize_teardown("http://prom", T0 + 360, T0 + 420)
+        self.assertEqual(got["window_start"], T0 + 360)
+        self.assertEqual(got["window_end"], T0 + 420)
+        self.assertAlmostEqual(got["delete_server_p99_ms"], 8.0)
+        self.assertAlmostEqual(got["delete_authz_write_p99_ms"], 3.0)
+        self.assertAlmostEqual(got["delete_authz_write_mean_ms"], 3.0)
+        self.assertAlmostEqual(got["delete_authz_check_p99_ms"], 1.0)
+        self.assertEqual(got["pg_tuple_dead_tuples"], 14000.0)
+
     def test_walwrite_waiters_come_from_their_own_query(self):
         got = self.summarize([('wait_event="WALWrite"', value(42)), ('wait_event_type="Lock"', value(3))])
         self.assertEqual(got["pg_walwrite_wait_conns"], 42.0)
@@ -159,7 +266,7 @@ class StatsRecordTest(unittest.TestCase):
 
 
 class AppendLadderStepsTest(unittest.TestCase):
-    def append(self, log, get_json=None, existing=""):
+    def append(self, log, get_json=None, existing="", run_end_ts=None):
         with tempfile.TemporaryDirectory() as d:
             log_path, jsonl_path = Path(d, "logs.txt"), Path(d, "stats.jsonl")
             log_path.write_text(log)
@@ -169,7 +276,8 @@ class AppendLadderStepsTest(unittest.TestCase):
             with mock.patch.object(ladder_steps, "_get_json", get_json or prometheus([])), \
                     mock.patch("builtins.print"):
                 n = ladder_steps.append_ladder_steps(
-                    jsonl_path, log_path, "http://prom", "ts", "c", "t", logs)
+                    jsonl_path, log_path, "http://prom", "ts", "c", "t", logs,
+                    run_end_ts=run_end_ts)
             rows = jsonl_path.read_text().splitlines() if jsonl_path.exists() else None
             return n, rows, logs.getvalue()
 
@@ -179,6 +287,15 @@ class AppendLadderStepsTest(unittest.TestCase):
         self.assertEqual(json.loads(rows[0]), {"metric": "locust"})
         self.assertEqual([json.loads(r)["metric"] for r in rows[1:]],
                          ["ladder_step_001", "ladder_step_002"])
+
+    def test_appends_teardown_row_when_run_end_ts_given(self):
+        n, rows, _ = self.append(LOG, run_end_ts=T0 + 400)
+        self.assertEqual(n, 2)
+        self.assertEqual([json.loads(r)["metric"] for r in rows],
+                         ["ladder_step_001", "ladder_step_002", "ladder_teardown"])
+        td = json.loads(rows[2])["measurements"]
+        self.assertEqual(td["window_start"], T0 + 360)
+        self.assertEqual(td["window_end"], T0 + 415)
 
     def test_skips_a_step_too_short_to_measure(self):
         short = LOG.replace("00:22:07,456", "00:19:37,456")  # step 1 lasts 30s
@@ -202,8 +319,8 @@ class AppendLadderStepsTest(unittest.TestCase):
 
         def get_json(url):
             calls.append(url)
-            # Step 1 takes some 35 queries, so this fails within step 2.
-            if len(calls) > 40:
+            # Step 1 takes ~69 queries, so this fails within step 2.
+            if len(calls) > 80:
                 return {"status": "error"}
             return {"status": "success", "data": {"result": []}}
 
@@ -215,7 +332,7 @@ class AppendLadderStepsTest(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     ladder_steps.append_ladder_steps(
                         jsonl_path, log_path, "http://prom", "ts", "c", "t", io.StringIO())
-            self.assertGreater(len(calls), 40)
+            self.assertGreater(len(calls), 80)
             self.assertEqual(jsonl_path.read_text(), '{"metric": "locust"}\n')
 
 

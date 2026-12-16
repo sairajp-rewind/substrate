@@ -843,7 +843,7 @@ def main(work_root: Path = Path("/tmp")) -> None:
         try:
             n = append_ladder_steps(
                 jsonl_path, logs_path, args.prometheus_url, data_ts,
-                args.tag, args.name, logs,
+                args.tag, args.name, logs, run_end_ts,
             )
             if n:
                 tee(logs, f"Appended {n} ladder step rows to {jsonl_path}")

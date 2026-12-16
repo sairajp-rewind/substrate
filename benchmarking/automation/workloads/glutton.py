@@ -139,6 +139,7 @@ def install(config: dict[str, Any]) -> None:
         timeout,
         preview=any(name in PREVIEW_TEMPLATES for name in templates),
     )
+    actortemplates.ensure_benchmark_runner_policies()
 
 
 def uninstall(config: dict[str, Any]) -> None:

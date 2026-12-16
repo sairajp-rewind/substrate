@@ -238,13 +238,15 @@ class GluttonTest(unittest.TestCase):
     def test_install_uses_explicit_otlp_and_external_volume_class(self):
         with mock.patch.dict(os.environ, {}, clear=True), \
              mock.patch("actortemplates.otlp_endpoint") as otlp, \
-             mock.patch("actortemplates.apply") as apply:
+             mock.patch("actortemplates.apply") as apply, \
+             mock.patch("actortemplates.ensure_benchmark_runner_policies") as policies:
             glutton.install({
                 "templates": ["glutton-storage"],
                 "otlpEndpoint": "http://meter:4317",
                 "externalVolumeClass": "csi-nfs",
             })
         otlp.assert_not_called()
+        policies.assert_called_once_with()
         self.assertEqual(apply.call_args.kwargs, {"preview": True})
         doc = yaml.safe_load(apply.call_args.args[0][0])
         self.assertIn({"name": "OTEL_EXPORTER_OTLP_ENDPOINT", "value": "http://meter:4317"}, doc["containers"][0]["env"])
@@ -252,9 +254,11 @@ class GluttonTest(unittest.TestCase):
 
     def test_install_glutton_reads_otlp_and_applies(self):
         with mock.patch("actortemplates.otlp_endpoint", return_value="otel:4317") as otlp, \
-             mock.patch("actortemplates.apply") as apply:
+             mock.patch("actortemplates.apply") as apply, \
+             mock.patch("actortemplates.ensure_benchmark_runner_policies") as policies:
             glutton.install({"actorMemory": "1536Mi", "actorCPU": "500m", "workerWaitTimeout": 600})
         otlp.assert_called_once_with()
+        policies.assert_called_once_with()
         manifests, timeout = apply.call_args.args
         self.assertEqual(timeout, 600)
         self.assertEqual(apply.call_args.kwargs, {"preview": False})
@@ -267,9 +271,11 @@ class GluttonTest(unittest.TestCase):
         for name in ("glutton-durdir-data", "glutton-durdir-full", "sleep"):
             with self.subTest(name=name), \
                  mock.patch("actortemplates.otlp_endpoint") as otlp, \
-                 mock.patch("actortemplates.apply") as apply:
+                 mock.patch("actortemplates.apply") as apply, \
+                 mock.patch("actortemplates.ensure_benchmark_runner_policies") as policies:
                 glutton.install({"templates": [name]})
                 otlp.assert_not_called()
+                policies.assert_called_once_with()
                 doc = yaml.safe_load(apply.call_args.args[0][0])
                 self.assertEqual(doc["metadata"]["name"], name)
                 self.assertEqual(apply.call_args.kwargs, {"preview": False})
@@ -277,8 +283,10 @@ class GluttonTest(unittest.TestCase):
     def test_install_storage_uses_preview_and_env(self):
         with mock.patch.dict(os.environ, {"EXTERNAL_VOLUME_CLASS": "csi-nfs"}), \
              mock.patch("actortemplates.otlp_endpoint", return_value="otel:4317"), \
-             mock.patch("actortemplates.apply") as apply:
+             mock.patch("actortemplates.apply") as apply, \
+             mock.patch("actortemplates.ensure_benchmark_runner_policies") as policies:
             glutton.install({"templates": ["glutton-storage"]})
+        policies.assert_called_once_with()
         self.assertEqual(apply.call_args.kwargs, {"preview": True})
         doc = yaml.safe_load(apply.call_args.args[0][0])
         self.assertEqual(doc["volumes"][0]["external"]["template"]["externalVolumeClass"]["name"], "csi-nfs")

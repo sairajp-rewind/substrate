@@ -347,6 +347,46 @@ class KubectlAteTest(unittest.TestCase):
             "atespace benchmark-workloads not deleted: code = FailedPrecondition desc = not empty\n",
         )
 
+    def test_ensure_benchmark_runner_policies(self):
+        self.fake(
+            results={
+                ("create", "atespace", "benchmark-workloads"): completed(1, stderr=EXISTS),
+                ("delete", "access-policy", "-a", "benchmark-workloads"): completed(
+                    1, stderr='atespace "benchmark-workloads" has no access policy'
+                ),
+                ("delete", "access-policy", "-a", "benchmark"): completed(1, stderr=NOT_FOUND),
+            }
+        )
+        actortemplates.ensure_benchmark_runner_policies()
+        self.assertEqual(
+            self.cmds,
+            [
+                ["go", "build", "-o"],
+                ["create", "atespace", "benchmark-workloads"],
+                ["delete", "access-policy", "-a", "benchmark-workloads"],
+                ["create", "access-policy", "-a", "benchmark-workloads", "-f", "-"],
+                ["create", "atespace", "benchmark"],
+                ["delete", "access-policy", "-a", "benchmark"],
+                ["create", "access-policy", "-a", "benchmark", "-f", "-"],
+            ],
+        )
+        self.assertEqual(len(self.inputs), 2)
+        self.assertIn("role: viewer", self.inputs[0])
+        self.assertIn(actortemplates.BENCHMARK_RUNNER_USER, self.inputs[0])
+        self.assertIn("role: editor", self.inputs[1])
+        self.assertIn(actortemplates.BENCHMARK_RUNNER_USER, self.inputs[1])
+
+    def test_ensure_benchmark_runner_policies_propagates_delete_error(self):
+        self.fake(
+            results={
+                ("delete", "access-policy", "-a", "benchmark-workloads"): completed(
+                    1, stderr="code = Unavailable"
+                ),
+            }
+        )
+        with self.assertRaisesRegex(RuntimeError, "code = Unavailable"):
+            actortemplates.ensure_benchmark_runner_policies()
+
 
 if __name__ == "__main__":
     unittest.main()

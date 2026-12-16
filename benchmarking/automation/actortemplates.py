@@ -40,6 +40,8 @@ import yaml
 from util import run
 
 ATESPACE = "benchmark-workloads"
+BENCHMARK_ATESPACE = "benchmark"
+BENCHMARK_RUNNER_USER = "user:spiffe://cluster.local/ns/benchmarking/sa/benchmark-runner"
 POLL_INTERVAL_SECS = 5
 DELETE_TIMEOUT_SECS = 600
 
@@ -97,6 +99,39 @@ def apply(manifests: list[str], timeout_secs: int = 300, *, preview: bool = Fals
     for name in template_names:
         print(f"Waiting for the {ATESPACE}/{name} golden snapshot...", flush=True)
         _wait_ready(kubectl_ate, name, timeout_secs)
+
+
+def ensure_benchmark_runner_policies() -> None:
+    """Create the benchmark atespace and grant benchmark-runner stored viewer
+    access on benchmark-workloads and editor access on benchmark.
+
+    Hot-path authz benchmarks drop benchmark-runner from
+    --ateapi-authz-bootstrap-owners so every RPC exercises stored policies.
+    """
+    kubectl_ate = _kubectl_ate()
+    _run_unless(kubectl_ate, ["create", "atespace", ATESPACE], "AlreadyExists")
+    _replace_access_policy(kubectl_ate, ATESPACE, "viewer")
+    _run_unless(kubectl_ate, ["create", "atespace", BENCHMARK_ATESPACE], "AlreadyExists")
+    _replace_access_policy(kubectl_ate, BENCHMARK_ATESPACE, "editor")
+
+
+def _replace_access_policy(kubectl_ate: str, atespace: str, role: str) -> None:
+    got = subprocess.run(
+        [kubectl_ate, "delete", "access-policy", "-a", atespace],
+        capture_output=True,
+        text=True,
+    )
+    if got.returncode and "code = NotFound" not in got.stderr and "has no access policy" not in got.stderr:
+        raise RuntimeError(f"kubectl-ate delete access-policy -a {atespace} failed: {got.stderr.strip()}")
+    manifest = (
+        "metadata:\n"
+        "  name: default\n"
+        "bindings:\n"
+        f"- role: {role}\n"
+        "  members:\n"
+        f"  - {BENCHMARK_RUNNER_USER}\n"
+    )
+    run([kubectl_ate, "create", "access-policy", "-a", atespace, "-f", "-"], input=manifest, text=True)
 
 
 def _resolve_images(manifest: str) -> str:
