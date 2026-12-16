@@ -223,7 +223,23 @@ def _delete_actors(kubectl_ate: str, templates: list[str]) -> None:
                 raise RuntimeError(f"{len(left)} actors still listed after {DELETE_TIMEOUT_SECS}s")
             if meta["uid"] not in deleted:
                 actor_atespace = meta.get("atespace", ATESPACE)
-                _run_unless(kubectl_ate, ["delete", "actor", meta["name"], "-a", actor_atespace], "NotFound")
+                got = subprocess.run(
+                    [kubectl_ate, "delete", "actor", meta["name"], "-a", actor_atespace],
+                    capture_output=True,
+                    text=True,
+                )
+                if got.returncode:
+                    if "code = PermissionDenied" in got.stderr:
+                        # Under stored actor tuples, an actor deleted by a
+                        # shutting-down runner between list and delete returns
+                        # PermissionDenied. Skip without marking deleted so the
+                        # next list confirms it is gone or DELETE_TIMEOUT_SECS
+                        # catches a stuck actor.
+                        continue
+                    if "code = NotFound" not in got.stderr:
+                        raise RuntimeError(
+                            f"kubectl-ate delete actor {meta['name']} -a {actor_atespace} failed: {got.stderr.strip()}"
+                        )
                 deleted.add(meta["uid"])
         if time.monotonic() >= deadline:
             raise RuntimeError(f"{len(left)} actors still listed after {DELETE_TIMEOUT_SECS}s")

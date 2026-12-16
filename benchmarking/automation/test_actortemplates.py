@@ -306,6 +306,38 @@ class KubectlAteTest(unittest.TestCase):
             [c for c in self.cmds if c[0] == "delete"], [["delete", "actor", "lat-0", "-a", "benchmark-workloads"]]
         )
 
+    def test_delete_actor_permission_denied_skips_when_already_gone(self):
+        self.fake(
+            polls={"a": [missing()]},
+            listings=[self.actors(("lat-0", "a")), self.actors()],
+            results={("delete", "actor", "lat-0"): completed(1, stderr="code = PermissionDenied")},
+        )
+        actortemplates.delete(["a"])
+        self.assertEqual(
+            [c for c in self.cmds if c[0] == "delete"],
+            [
+                ["delete", "actor", "lat-0", "-a", "benchmark-workloads"],
+                ["delete", "actor-template", "a", "-a", "benchmark-workloads"],
+            ],
+        )
+
+    def test_delete_actor_permission_denied_retries_until_timeout_if_still_listed(self):
+        self.fake(
+            polls={"a": [missing()]},
+            listings=[self.actors(("lat-0", "a"))] * 3,
+            results={("delete", "actor", "lat-0"): completed(1, stderr="code = PermissionDenied")},
+        )
+        with (
+            mock.patch("actortemplates.DELETE_TIMEOUT_SECS", 4 * actortemplates.POLL_INTERVAL_SECS),
+            self.assertRaisesRegex(RuntimeError, "1 actors still listed after"),
+        ):
+            actortemplates.delete(["a"])
+        # Because PermissionDenied did not mark the UID deleted, each poll retried.
+        self.assertGreaterEqual(
+            self.cmds.count(["delete", "actor", "lat-0", "-a", "benchmark-workloads"]),
+            2,
+        )
+
     def test_builds_kubectl_ate_once(self):
         self.fake(
             polls={"a": [missing()]},

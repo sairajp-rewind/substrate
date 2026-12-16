@@ -152,6 +152,25 @@ func TestMetrics(t *testing.T) {
 				)}
 			},
 		},
+		{
+			name: "link and unlink actor",
+			run: func(t *testing.T, _ *Authorizer, pm *PolicyManager) ([]attribute.Set, []attribute.Set) {
+				tx, err := pool.Begin(ctx)
+				if err != nil {
+					t.Fatalf("pool.Begin failed: %v", err)
+				}
+				defer func() { _ = tx.Rollback(ctx) }()
+				obj := ActorObject("team-a", "runner")
+				if err := pm.LinkAtespacedResource(ctx, tx, "team-a", obj); err != nil {
+					t.Fatalf("LinkAtespacedResource failed: %v", err)
+				}
+				if err := pm.UnlinkAtespacedResource(ctx, tx, "team-a", obj); err != nil {
+					t.Fatalf("UnlinkAtespacedResource failed: %v", err)
+				}
+				actorSet := attribute.NewSet(ateattr.AuthzObjectTypeKey.String(ateattr.AuthzObjectTypeActor))
+				return nil, []attribute.Set{actorSet, actorSet}
+			},
+		},
 	}
 
 	for _, tc := range tests {

@@ -60,10 +60,12 @@ func (m *PolicyManager) DeleteAtespacePolicies(ctx context.Context, tx pgx.Tx, n
 }
 
 // LinkAtespacedResource writes (atespace:<atespace>, parent_atespace, object) within tx.
-func (m *PolicyManager) LinkAtespacedResource(ctx context.Context, tx pgx.Tx, atespace, object string) error {
+func (m *PolicyManager) LinkAtespacedResource(ctx context.Context, tx pgx.Tx, atespace, object string) (err error) {
 	if tx == nil {
 		return ErrNilTransaction
 	}
+	start := time.Now()
+	defer func() { m.instruments.recordWrite(ctx, time.Since(start), object, err) }()
 	return m.applyMutationsChunked(ContextWithTx(ctx, tx), []*openfgav1.TupleKey{{
 		User:     AtespaceObject(atespace),
 		Relation: RelationParentAtespace,
@@ -72,10 +74,12 @@ func (m *PolicyManager) LinkAtespacedResource(ctx context.Context, tx pgx.Tx, at
 }
 
 // UnlinkAtespacedResource deletes (atespace:<atespace>, parent_atespace, object) within tx.
-func (m *PolicyManager) UnlinkAtespacedResource(ctx context.Context, tx pgx.Tx, atespace, object string) error {
+func (m *PolicyManager) UnlinkAtespacedResource(ctx context.Context, tx pgx.Tx, atespace, object string) (err error) {
 	if tx == nil {
 		return ErrNilTransaction
 	}
+	start := time.Now()
+	defer func() { m.instruments.recordWrite(ctx, time.Since(start), object, err) }()
 	return m.applyMutationsChunked(ContextWithTx(ctx, tx), nil, []*openfgav1.TupleKeyWithoutCondition{{
 		User:     AtespaceObject(atespace),
 		Relation: RelationParentAtespace,

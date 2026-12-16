@@ -29,6 +29,7 @@ import (
 	openfgav1 "github.com/openfga/api/proto/openfga/v1"
 	"github.com/openfga/openfga/pkg/server"
 	"github.com/pressly/goose/v3"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/modules/postgres"
 	"go.opentelemetry.io/otel/metric/noop"
@@ -653,6 +654,70 @@ func TestNewOpenFGAServer_CheckCache(t *testing.T) {
 			t.Errorf("expected bob denied once the cache expired: %v", err)
 		}
 	})
+}
+
+func TestAuthorizer_CheckQueryCacheSharesAtespaceSubcheck(t *testing.T) {
+	pool := startPostgres(t)
+	ctx := context.Background()
+
+	fgaSrv, err := NewOpenFGAServer(pool, time.Hour)
+	if err != nil {
+		t.Fatalf("NewOpenFGAServer failed: %v", err)
+	}
+	t.Cleanup(fgaSrv.Close)
+
+	authorizer, policyManager, err := New(ctx, pool, fgaSrv, nil, testSystemPrincipals(), noop.Meter{})
+	if err != nil {
+		t.Fatalf("authz.New failed: %v", err)
+	}
+
+	writeTestTuple(t, ctx, pool, policyManager, "charlie", RoleEditor, AtespaceObject("team-a"))
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatalf("pool.Begin failed: %v", err)
+	}
+	for _, actor := range []string{"a1", "a2"} {
+		if err := policyManager.LinkAtespacedResource(ctx, tx, "team-a", ActorObject("team-a", actor)); err != nil {
+			_ = tx.Rollback(ctx)
+			t.Fatalf("LinkAtespacedResource(%s) failed: %v", actor, err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatalf("tx.Commit failed: %v", err)
+	}
+
+	charlieCtx := principal.InjectContext(ctx, principal.PrincipalInfo{ID: "charlie", Kind: principal.KindJWT})
+	if err := authorizer.Check(charlieCtx, RelationCanDelete, ActorObject("team-a", "a1")); err != nil {
+		t.Fatalf("Check(a1) failed: %v", err)
+	}
+
+	before := gatherCounter(t, "openfga_check_cache_hit_count")
+	if err := authorizer.Check(charlieCtx, RelationCanDelete, ActorObject("team-a", "a2")); err != nil {
+		t.Fatalf("Check(a2) failed: %v", err)
+	}
+	after := gatherCounter(t, "openfga_check_cache_hit_count")
+	if after <= before {
+		t.Errorf("openfga_check_cache_hit_count did not increment on sibling actor a2: before=%v after=%v", before, after)
+	}
+}
+
+func gatherCounter(t *testing.T, name string) float64 {
+	t.Helper()
+	families, err := prometheus.DefaultGatherer.Gather()
+	if err != nil {
+		t.Fatalf("prometheus.DefaultGatherer.Gather failed: %v", err)
+	}
+	for _, mf := range families {
+		if mf.GetName() != name {
+			continue
+		}
+		var sum float64
+		for _, m := range mf.GetMetric() {
+			sum += m.GetCounter().GetValue()
+		}
+		return sum
+	}
+	return 0
 }
 
 func TestFormatUser_NoCollision(t *testing.T) {
