@@ -140,7 +140,7 @@ func New(t *testing.T, opts ...Option) *Harness {
 	persistence := storetest.SetupPostgresPersistenceWithoutAuthz(t)
 	// Before ate-api starts, so Postgres holds the driver's CsiDriver from the start.
 	h.serveVolumes(persistence)
-	fgaServer, err := authz.NewOpenFGAServer(persistence.Pool())
+	fgaServer, err := authz.NewOpenFGAServer(persistence.Pool(), 0)
 	if err != nil {
 		t.Fatalf("creating the OpenFGA server: %v", err)
 	}
@@ -151,7 +151,7 @@ func New(t *testing.T, opts ...Option) *Harness {
 		EgressGatewaySPIFFEIDs:   []string{installdefaults.EgressSPIFFEID(ns)},
 		IngressRouterSPIFFEIDs:   []string{installdefaults.RouterSPIFFEID(ns)},
 		APIServerSidecarSPIFFEID: installdefaults.APIServerSPIFFEID(ns),
-	})
+	}, noop.Meter{})
 	if err != nil {
 		t.Fatalf("initializing authorization: %v", err)
 	}

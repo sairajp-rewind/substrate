@@ -35,7 +35,7 @@ func TestMetrics(t *testing.T) {
 	pool := startPostgres(t)
 	ctx := context.Background()
 
-	fgaServer, err := NewOpenFGAServer(pool)
+	fgaServer, err := NewOpenFGAServer(pool, 0)
 	if err != nil {
 		t.Fatalf("NewOpenFGAServer failed: %v", err)
 	}
