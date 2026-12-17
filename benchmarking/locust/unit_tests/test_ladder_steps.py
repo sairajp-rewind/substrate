@@ -120,7 +120,7 @@ class SummarizeTest(unittest.TestCase):
             ("openfga_check_cache_total_count", value(1000)),
             ("openfga_tuples_cache_hit_count", value(1900)),
             ("openfga_tuples_cache_total_count", value(2000)),
-            ("openfga_cache_item_count", value(4200)),
+            ('sum(max by (pod) (avg_over_time(openfga_cache_item_count{job="ate-api-server",entity=~"check_response|tuple_iterator"}[145s])))', value(4200)),
         ])
         self.assertAlmostEqual(got["openfga_check_cache_hit_ratio"], 0.8)
         self.assertAlmostEqual(got["openfga_check_cache_lookups_per_s"], 1000 / 145)

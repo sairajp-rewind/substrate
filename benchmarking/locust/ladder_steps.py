@@ -301,7 +301,14 @@ def openfga_cache(prom: str, d: str, secs: int, b: int) -> dict[str, Any]:
     check_tot = scalar(prom, cnt % ("check", "total", d), b)
     tuples_hit = scalar(prom, cnt % ("tuples", "hit", d), b)
     tuples_tot = scalar(prom, cnt % ("tuples", "total", d), b)
-    items = scalar(prom, f'sum(avg_over_time(openfga_cache_item_count{{job="ate-api-server"}}[{d}]))', b)
+    # OpenFGA writes the shared Theine EstimatedSize() under whichever entity
+    # label was last written, so take max by pod across check/tuple entities
+    # before summing across replicas to avoid 2x double-counting and authz_model.
+    items = scalar(
+        prom,
+        f'sum(max by (pod) (avg_over_time(openfga_cache_item_count{{job="ate-api-server",entity=~"check_response|tuple_iterator"}}[{d}])))',
+        b,
+    )
     return {
         "openfga_check_cache_hit_ratio": (
             None if check_hit is None or check_tot is None or check_tot == 0

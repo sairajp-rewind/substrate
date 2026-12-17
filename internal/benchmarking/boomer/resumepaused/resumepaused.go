@@ -436,7 +436,9 @@ func (r *runtime) shutdown(ctx context.Context) {
 	r.actors = map[string]struct{}{}
 	r.actorsMu.Unlock()
 
-	const parallelism = 16
+	// 128 concurrent deletes clear 14k actors well inside boomer's 60s
+	// shutdown deadline under fake-atelet's 150ms delay.
+	const parallelism = 128
 	sem := make(chan struct{}, parallelism)
 	var wg sync.WaitGroup
 	var leftMu sync.Mutex
