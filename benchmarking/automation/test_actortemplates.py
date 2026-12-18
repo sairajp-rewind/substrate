@@ -41,17 +41,13 @@ def completed(returncode=0, stdout="", stderr=""):
     return subprocess.CompletedProcess([], returncode, stdout=stdout, stderr=stderr)
 
 
-def missing():
-    return completed(1, stderr=NOT_FOUND)
-
-
 def snapshot(tag="", error=""):
     status = {"goldenSnapshotStatus": {"goldenTag": {"name": tag}, "errorMessage": error}}
     return completed(stdout=json.dumps({"status": status}))
 
 
 class KubectlAteTest(unittest.TestCase):
-    def fake(self, polls=None, results=None, timeout_secs=300, listings=()):
+    def fake(self, polls=None, results=None, timeout_secs=300, listings=(), existing_templates=(), atespaces=("benchmark-workloads",)):
         """Fake every command. polls maps a template name to the `get
         actor-template` results it returns in turn, and listings are the `get
         actors` results in turn, then an empty list; results maps a command
@@ -64,6 +60,10 @@ class KubectlAteTest(unittest.TestCase):
         polls = {name: iter(r) for name, r in (polls or {}).items()}
         listings = iter(listings)
         results = results or {}
+        atespace_json = json.dumps({"atespaces": [{"metadata": {"name": n}} for n in atespaces]} if atespaces else {})
+        templates_json = json.dumps(
+            {"actorTemplates": [{"metadata": {"name": n}} for n in existing_templates]} if existing_templates else {}
+        )
 
         def fake(cmd, **kwargs):
             if cmd[0] == "go":
@@ -90,6 +90,10 @@ class KubectlAteTest(unittest.TestCase):
             for prefix, result in results.items():
                 if tuple(args[: len(prefix)]) == prefix:
                     return result
+            if args[:2] == ["get", "atespaces"]:
+                return completed(stdout=atespace_json)
+            if args[:2] == ["get", "actor-templates"]:
+                return completed(stdout=templates_json)
             return completed()
 
         clock = iter(range(0, 10_000, actortemplates.POLL_INTERVAL_SECS))
@@ -103,10 +107,10 @@ class KubectlAteTest(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def test_apply_deletes_then_creates_each_template_then_waits(self):
+    def test_apply_creates_absent_templates_without_probing_them_first(self):
         self.fake(
-            polls={"a": [missing(), snapshot(), snapshot("t1")], "b": [missing(), completed(1), snapshot("t2")]},
-            results={("create", "atespace"): completed(1, stderr=EXISTS), ("delete",): completed(1, stderr=NOT_FOUND)},
+            polls={"a": [snapshot(), snapshot("t1")], "b": [completed(1), snapshot("t2")]},
+            results={("create", "atespace"): completed(1, stderr=EXISTS)},
         )
         actortemplates.apply([MANIFEST_A, MANIFEST_B])
         self.assertEqual(
@@ -114,12 +118,9 @@ class KubectlAteTest(unittest.TestCase):
             [
                 ["go", "build", "-o"],
                 ["create", "atespace", "benchmark-workloads"],
-                ["get", "actor-template", "a", "-a", "benchmark-workloads", "-o", "json"],
-                ["get", "actor-template", "b", "-a", "benchmark-workloads", "-o", "json"],
-                ["get", "actors", "-A", "-o", "json"],
-                ["delete", "actor-template", "a", "-a", "benchmark-workloads"],
+                ["get", "atespaces", "-o", "json"],
+                ["get", "actor-templates", "-a", "benchmark-workloads", "-o", "json"],
                 ["create", "actor-template", "-f", "-"],
-                ["delete", "actor-template", "b", "-a", "benchmark-workloads"],
                 ["create", "actor-template", "-f", "-"],
                 *[["get", "actor-template", "a", "-a", "benchmark-workloads", "-o", "json"]] * 2,
                 *[["get", "actor-template", "b", "-a", "benchmark-workloads", "-o", "json"]] * 2,
@@ -127,7 +128,7 @@ class KubectlAteTest(unittest.TestCase):
         )
 
     def test_apply_resolves_ko_images_only_when_present(self):
-        self.fake(polls={"a": [missing(), snapshot("t1")], "g": [missing(), snapshot("t2")]})
+        self.fake(polls={"a": [snapshot("t1")], "g": [snapshot("t2")]})
         actortemplates.apply([MANIFEST_A, MANIFEST_KO])
         ko_cmds = [c for c in self.cmds if c[0] == "hack/run-tool.sh"]
         self.assertEqual(ko_cmds, [["hack/run-tool.sh", "ko", "resolve", "-f", "-"]])
@@ -146,7 +147,7 @@ class KubectlAteTest(unittest.TestCase):
         self.assertEqual(self.cmds, [["hack/run-tool.sh", "ko", "resolve", "-f", "-"]])
 
     def test_apply_preview_flag(self):
-        self.fake(polls={"a": [missing(), snapshot("t1")]})
+        self.fake(polls={"a": [snapshot("t1")]})
         actortemplates.apply([MANIFEST_A], preview=True)
         self.assertIn(["--preview", "create", "actor-template", "-f", "-"], self.cmds)
 
@@ -171,6 +172,7 @@ class KubectlAteTest(unittest.TestCase):
     def test_reapply_deletes_actors_then_template_then_creates(self):
         uid = completed(stdout=json.dumps({"metadata": {"uid": "uid-a"}}))
         self.fake(
+            existing_templates=("a",),
             polls={"a": [uid, snapshot("t1")]},
             listings=[self.actors(("uid-a", "a"), ("lat-0", "a")), self.actors(("uid-a", "a"))],
         )
@@ -187,7 +189,11 @@ class KubectlAteTest(unittest.TestCase):
     def test_unexpected_kubectl_ate_error(self):
         for prefix in (("create", "atespace"), ("delete",)):
             with self.subTest(prefix=prefix):
-                self.fake(polls={"a": [missing()]}, results={prefix: completed(1, stderr="code = Unavailable")})
+                self.fake(
+                    existing_templates=("a",),
+                    polls={"a": [completed(stdout=json.dumps({"metadata": {"uid": "uid-a"}}))]},
+                    results={prefix: completed(1, stderr="code = Unavailable")},
+                )
                 with self.assertRaisesRegex(RuntimeError, "code = Unavailable"):
                     actortemplates.apply([MANIFEST_A])
 
@@ -197,17 +203,17 @@ class KubectlAteTest(unittest.TestCase):
             actortemplates.apply([MANIFEST_A.replace("benchmark-workloads", "other")])
 
     def test_snapshot_error(self):
-        self.fake(polls={"a": [missing(), snapshot(error="image pull")]})
+        self.fake(polls={"a": [snapshot(error="image pull")]})
         with self.assertRaisesRegex(RuntimeError, "benchmark-workloads/a failed: image pull"):
             actortemplates.apply([MANIFEST_A])
 
     def test_timeout(self):
-        self.fake(polls={"a": [missing(), *[snapshot()] * 3]})
+        self.fake(polls={"a": [snapshot()] * 3})
         with self.assertRaisesRegex(RuntimeError, "timed out waiting for actor template benchmark-workloads/a golden snapshot$"):
             actortemplates.apply([MANIFEST_A], timeout_secs=2 * actortemplates.POLL_INTERVAL_SECS)
 
     def test_timeout_shows_the_last_error(self):
-        self.fake(polls={"a": [missing(), *[completed(1, stderr="code = PermissionDenied")] * 3]})
+        self.fake(polls={"a": [completed(1, stderr="code = PermissionDenied")] * 3})
         with self.assertRaisesRegex(RuntimeError, "golden snapshot; last kubectl-ate error: code = PermissionDenied"):
             actortemplates.apply([MANIFEST_A], timeout_secs=2 * actortemplates.POLL_INTERVAL_SECS)
 
@@ -230,15 +236,15 @@ class KubectlAteTest(unittest.TestCase):
     def test_delete_actors_then_templates(self):
         # uid-a is a's golden actor, which deleting a removes. lat-1 lives in
         # another atespace (benchmark) and shows up after the first listing.
+        # Template b does not exist and is skipped without probing it.
         self.fake(
-            polls={"a": [completed(stdout=json.dumps({"metadata": {"uid": "uid-a"}}))],
-                   "b": [completed(1, stderr=NOT_FOUND)]},
+            existing_templates=("a",),
+            polls={"a": [completed(stdout=json.dumps({"metadata": {"uid": "uid-a"}}))]},
             listings=[
                 self.actors(("uid-a", "a"), ("lat-0", "a"), ("other-0", "other")),
                 self.actors(("uid-a", "a"), ("lat-0", "a"), ("lat-1", "a", "lat-1", "benchmark-workloads", "benchmark")),
                 self.actors(("uid-a", "a")),
             ],
-            results={("delete", "actor-template", "b"): completed(1, stderr=NOT_FOUND)},
         )
         actortemplates.delete(["a", "b"])
         self.assertEqual(
@@ -247,7 +253,6 @@ class KubectlAteTest(unittest.TestCase):
                 ["delete", "actor", "lat-0", "-a", "benchmark-workloads"],
                 ["delete", "actor", "lat-1", "-a", "benchmark"],
                 ["delete", "actor-template", "a", "-a", "benchmark-workloads"],
-                ["delete", "actor-template", "b", "-a", "benchmark-workloads"],
             ],
         )
 
@@ -260,7 +265,8 @@ class KubectlAteTest(unittest.TestCase):
         # lat-0 is recreated with a new UID after the first delete, and other-a
         # uses a template named a in another atespace.
         self.fake(
-            polls={"a": [missing()]},
+            existing_templates=("a",),
+            polls={"a": [completed(stdout=json.dumps({"metadata": {"uid": "uid-a"}}))]},
             listings=[
                 self.actors(("lat-0", "a", "u1", "benchmark-workloads"), ("other-a", "a", "u9", "other")),
                 self.actors(("lat-0", "a", "u1", "benchmark-workloads")),
@@ -278,7 +284,11 @@ class KubectlAteTest(unittest.TestCase):
         )
 
     def test_delete_actors_timeout_keeps_template(self):
-        self.fake(polls={"a": [completed(1, stderr=NOT_FOUND)]}, listings=[self.actors(("lat-0", "a"))] * 3)
+        self.fake(
+            existing_templates=("a",),
+            polls={"a": [completed(stdout=json.dumps({"metadata": {"uid": "uid-a"}}))]},
+            listings=[self.actors(("lat-0", "a"))] * 3,
+        )
         with (
             mock.patch("actortemplates.DELETE_TIMEOUT_SECS", 2 * actortemplates.POLL_INTERVAL_SECS),
             self.assertRaisesRegex(RuntimeError, "1 actors still listed after"),
@@ -289,14 +299,19 @@ class KubectlAteTest(unittest.TestCase):
         )
 
     def test_delete_list_error(self):
-        self.fake(polls={"a": [completed(1, stderr=NOT_FOUND)]}, listings=[completed(1, stderr="code = Unavailable")])
+        self.fake(
+            existing_templates=("a",),
+            polls={"a": [completed(stdout=json.dumps({"metadata": {"uid": "uid-a"}}))]},
+            listings=[completed(1, stderr="code = Unavailable")],
+        )
         with self.assertRaisesRegex(RuntimeError, "get actors failed: code = Unavailable"):
             actortemplates.delete(["a"])
         self.assertFalse([c for c in self.cmds if c[0] == "delete"])
 
     def test_delete_actor_error_keeps_template(self):
         self.fake(
-            polls={"a": [missing()]},
+            existing_templates=("a",),
+            polls={"a": [completed(stdout=json.dumps({"metadata": {"uid": "uid-a"}}))]},
             listings=[self.actors(("lat-0", "a"))],
             results={("delete", "actor", "lat-0"): completed(1, stderr="code = Unavailable")},
         )
@@ -308,7 +323,8 @@ class KubectlAteTest(unittest.TestCase):
 
     def test_delete_actor_permission_denied_skips_when_already_gone(self):
         self.fake(
-            polls={"a": [missing()]},
+            existing_templates=("a",),
+            polls={"a": [completed(stdout=json.dumps({"metadata": {"uid": "uid-a"}}))]},
             listings=[self.actors(("lat-0", "a")), self.actors()],
             results={("delete", "actor", "lat-0"): completed(1, stderr="code = PermissionDenied")},
         )
@@ -323,7 +339,8 @@ class KubectlAteTest(unittest.TestCase):
 
     def test_delete_actor_permission_denied_retries_until_timeout_if_still_listed(self):
         self.fake(
-            polls={"a": [missing()]},
+            existing_templates=("a",),
+            polls={"a": [completed(stdout=json.dumps({"metadata": {"uid": "uid-a"}}))]},
             listings=[self.actors(("lat-0", "a"))] * 3,
             results={("delete", "actor", "lat-0"): completed(1, stderr="code = PermissionDenied")},
         )
@@ -339,24 +356,27 @@ class KubectlAteTest(unittest.TestCase):
         )
 
     def test_builds_kubectl_ate_once(self):
-        self.fake(
-            polls={"a": [missing()]},
-            results={("get", "actor-templates"): completed(stdout=json.dumps({"actorTemplates": []}))},
-        )
+        self.fake(existing_templates=())
         actortemplates.names()
         actortemplates.delete(["a"])
         self.assertEqual(self.cmds.count(["go", "build", "-o"]), 1)
 
     def test_names(self):
         listing = json.dumps({"actorTemplates": [{"metadata": {"name": "a"}}, {"metadata": {"name": "b"}}]})
-        for results, want in (
-            ({("get", "actor-templates"): completed(stdout=listing)}, ["a", "b"]),
-            ({("get", "actor-templates"): completed(1, stderr="code = NotFound desc = no atespace")}, []),
-            ({("kubectl",): completed(stdout="")}, []),
+        for results, atespaces, want in (
+            ({("get", "actor-templates"): completed(stdout=listing)}, ("benchmark-workloads",), ["a", "b"]),
+            ({}, ("other",), []),
+            ({("get", "actor-templates"): completed(1, stderr="code = NotFound desc = no atespace")}, ("benchmark-workloads",), []),
+            ({("kubectl",): completed(stdout="")}, ("benchmark-workloads",), []),
         ):
-            with self.subTest(want=want, results=list(results)):
-                self.fake(results=results)
+            with self.subTest(want=want, results=list(results), atespaces=atespaces):
+                self.fake(results=results, atespaces=atespaces)
                 self.assertEqual(actortemplates.names(), want)
+                if atespaces == ("other",):
+                    self.assertNotIn(
+                        ["get", "actor-templates", "-a", "benchmark-workloads", "-o", "json"],
+                        self.cmds,
+                    )
 
     def test_names_error(self):
         self.fake(results={("get", "actor-templates"): completed(1, stderr="code = Unavailable")})
@@ -365,10 +385,11 @@ class KubectlAteTest(unittest.TestCase):
 
     def test_delete_atespace(self):
         stdout = io.StringIO()
-        self.fake(results={("delete", "atespace"): completed(1, stderr=NOT_FOUND)})
+        self.fake(atespaces=())
         with redirect_stdout(stdout):
             actortemplates.delete_atespace()
         self.assertEqual(stdout.getvalue(), "")
+        self.assertNotIn(["delete", "atespace", "benchmark-workloads"], self.cmds)
 
         stdout = io.StringIO()
         self.fake(results={("delete", "atespace"): completed(1, stderr="code = FailedPrecondition desc = not empty")})

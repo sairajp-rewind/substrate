@@ -171,6 +171,24 @@ func TestMetrics(t *testing.T) {
 				return nil, []attribute.Set{actorSet, actorSet}
 			},
 		},
+		{
+			name: "link and delete atespace",
+			run: func(t *testing.T, _ *Authorizer, pm *PolicyManager) ([]attribute.Set, []attribute.Set) {
+				tx, err := pool.Begin(ctx)
+				if err != nil {
+					t.Fatalf("pool.Begin failed: %v", err)
+				}
+				defer func() { _ = tx.Rollback(ctx) }()
+				if err := pm.LinkAtespace(ctx, tx, "team-link"); err != nil {
+					t.Fatalf("LinkAtespace failed: %v", err)
+				}
+				if err := pm.DeleteAtespaceTuples(ctx, tx, "team-link"); err != nil {
+					t.Fatalf("DeleteAtespaceTuples failed: %v", err)
+				}
+				atespaceSet := attribute.NewSet(ateattr.AuthzObjectTypeKey.String(ateattr.AuthzObjectTypeAtespace))
+				return nil, []attribute.Set{atespaceSet, atespaceSet}
+			},
+		},
 	}
 
 	for _, tc := range tests {

@@ -61,27 +61,36 @@ func (m *PolicyManager) DeleteAtespacePolicies(ctx context.Context, tx pgx.Tx, n
 }
 
 // LinkAtespace writes (global:root, parent_global, atespace:<name>) within tx.
-func (m *PolicyManager) LinkAtespace(ctx context.Context, tx pgx.Tx, name string) error {
+func (m *PolicyManager) LinkAtespace(ctx context.Context, tx pgx.Tx, name string) (err error) {
 	if tx == nil {
 		return ErrNilTransaction
 	}
+	obj := AtespaceObject(name)
+	start := time.Now()
+	defer func() { m.instruments.recordWrite(ctx, time.Since(start), obj, err) }()
 	return m.applyMutationsChunked(ContextWithTx(ctx, tx), []*openfgav1.TupleKey{{
 		User:     GlobalRootObject,
 		Relation: RelationParentGlobal,
-		Object:   AtespaceObject(name),
+		Object:   obj,
 	}}, nil)
 }
 
 // DeleteAtespaceTuples removes all AccessPolicy role bindings and the
 // parent_global link for an atespace within tx. Used when deleting the atespace.
-func (m *PolicyManager) DeleteAtespaceTuples(ctx context.Context, tx pgx.Tx, name string) error {
-	if err := m.reconcileBindings(ctx, tx, AtespaceObject(name), nil); err != nil {
+func (m *PolicyManager) DeleteAtespaceTuples(ctx context.Context, tx pgx.Tx, name string) (err error) {
+	if tx == nil {
+		return ErrNilTransaction
+	}
+	obj := AtespaceObject(name)
+	start := time.Now()
+	defer func() { m.instruments.recordWrite(ctx, time.Since(start), obj, err) }()
+	if err := m.reconcileBindingsNoMetric(ctx, tx, obj, nil); err != nil {
 		return err
 	}
 	return m.applyMutationsChunked(ContextWithTx(ctx, tx), nil, []*openfgav1.TupleKeyWithoutCondition{{
 		User:     GlobalRootObject,
 		Relation: RelationParentGlobal,
-		Object:   AtespaceObject(name),
+		Object:   obj,
 	}})
 }
 
@@ -179,6 +188,10 @@ func (m *PolicyManager) reconcileBindings(ctx context.Context, tx pgx.Tx, obj st
 	}
 	start := time.Now()
 	defer func() { m.instruments.recordWrite(ctx, time.Since(start), obj, err) }()
+	return m.reconcileBindingsNoMetric(ctx, tx, obj, desiredBindings)
+}
+
+func (m *PolicyManager) reconcileBindingsNoMetric(ctx context.Context, tx pgx.Tx, obj string, desiredBindings []*ateapi.Binding) error {
 	// The OpenFGA server API only carries ctx, so the transactional datastore
 	// reads tx back out of it.
 	ctx = ContextWithTx(ctx, tx)

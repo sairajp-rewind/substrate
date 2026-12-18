@@ -90,11 +90,18 @@ def apply(manifests: list[str], timeout_secs: int = 300, *, preview: bool = Fals
     kubectl_ate = _kubectl_ate()
     # The store enforces that a template's atespace exists at create time.
     _run_unless(kubectl_ate, ["create", "atespace", ATESPACE], "AlreadyExists")
-    if template_names:
-        _delete_actors(kubectl_ate, template_names)
+    # Filter through existing templates instead of probing absent names: under
+    # stored structural tuples with OpenFGA caching enabled, get/delete on a
+    # nonexistent template returns PermissionDenied and negatively caches the
+    # empty Read for up to TTL, breaking _wait_ready and CreateActor.
+    existing = set(_list_template_names(kubectl_ate))
+    present = [n for n in template_names if n in existing]
+    if present:
+        _delete_actors(kubectl_ate, present)
     create_args = (["--preview"] if preview else []) + ["create", "actor-template", "-f", "-"]
     for name, manifest in zip(template_names, resolved):
-        _run_unless(kubectl_ate, ["delete", "actor-template", name, "-a", ATESPACE], "NotFound")
+        if name in existing:
+            _run_unless(kubectl_ate, ["delete", "actor-template", name, "-a", ATESPACE], "NotFound")
         run([kubectl_ate, *create_args], input=manifest, text=True)
     for name in template_names:
         print(f"Waiting for the {ATESPACE}/{name} golden snapshot...", flush=True)
@@ -144,19 +151,34 @@ def _resolve_images(manifest: str) -> str:
     ).stdout
 
 
-def names() -> list[str]:
-    """The templates in the atespace. Empty when ate-system has no
-    ate-api-server or the atespace doesn't exist."""
-    if not _api_server_installed():
+def _atespace_exists(kubectl_ate: str, name: str) -> bool:
+    """Report whether name is listed by ListAtespaces (a global check
+    unaffected by stored atespace links)."""
+    got = subprocess.run([kubectl_ate, "get", "atespaces", "-o", "json"], capture_output=True, text=True)
+    if got.returncode:
+        raise RuntimeError(f"kubectl-ate get atespaces failed: {got.stderr.strip()}")
+    return any(a["metadata"]["name"] == name for a in json.loads(got.stdout).get("atespaces", []))
+
+
+def _list_template_names(kubectl_ate: str) -> list[str]:
+    if not _atespace_exists(kubectl_ate, ATESPACE):
         return []
     got = subprocess.run(
-        [_kubectl_ate(), "get", "actor-templates", "-a", ATESPACE, "-o", "json"], capture_output=True, text=True
+        [kubectl_ate, "get", "actor-templates", "-a", ATESPACE, "-o", "json"], capture_output=True, text=True
     )
     if got.returncode:
         if "code = NotFound" in got.stderr:
             return []
         raise RuntimeError(f"kubectl-ate get actor-templates failed: {got.stderr.strip()}")
     return [t["metadata"]["name"] for t in json.loads(got.stdout).get("actorTemplates", [])]
+
+
+def names() -> list[str]:
+    """The templates in the atespace. Empty when ate-system has no
+    ate-api-server or the atespace doesn't exist."""
+    if not _api_server_installed():
+        return []
+    return _list_template_names(_kubectl_ate())
 
 
 def delete(template_names: list[str]) -> None:
@@ -170,8 +192,12 @@ def delete(template_names: list[str]) -> None:
     if not template_names or not _api_server_installed():
         return
     kubectl_ate = _kubectl_ate()
-    _delete_actors(kubectl_ate, template_names)
-    for name in template_names:
+    existing = set(_list_template_names(kubectl_ate))
+    present = [n for n in template_names if n in existing]
+    if not present:
+        return
+    _delete_actors(kubectl_ate, present)
+    for name in present:
         _run_unless(kubectl_ate, ["delete", "actor-template", name, "-a", ATESPACE], "NotFound")
 
 
@@ -180,8 +206,11 @@ def delete_atespace() -> None:
     Safe when ate-api-server is absent or other templates remain."""
     if not _api_server_installed():
         return
+    kubectl_ate = _kubectl_ate()
+    if not _atespace_exists(kubectl_ate, ATESPACE):
+        return
     got = subprocess.run(
-        [_kubectl_ate(), "delete", "atespace", ATESPACE],
+        [kubectl_ate, "delete", "atespace", ATESPACE],
         capture_output=True,
         text=True,
     )

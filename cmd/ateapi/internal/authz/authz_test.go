@@ -759,9 +759,14 @@ func TestAuthorizer_CheckQueryCacheSharesAtespaceSubcheck(t *testing.T) {
 	}
 
 	writeTestTuple(t, ctx, pool, policyManager, "charlie", RoleEditor, AtespaceObject("team-a"))
+	writeTestTuple(t, ctx, pool, policyManager, "alice", RoleOwner, GlobalRootObject)
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatalf("pool.Begin failed: %v", err)
+	}
+	if err := policyManager.LinkAtespace(ctx, tx, "team-a"); err != nil {
+		_ = tx.Rollback(ctx)
+		t.Fatalf("LinkAtespace(team-a) failed: %v", err)
 	}
 	for _, actor := range []string{"a1", "a2"} {
 		if err := policyManager.LinkAtespacedResource(ctx, tx, "team-a", ActorObject("team-a", actor)); err != nil {
@@ -775,16 +780,30 @@ func TestAuthorizer_CheckQueryCacheSharesAtespaceSubcheck(t *testing.T) {
 
 	charlieCtx := principal.InjectContext(ctx, principal.PrincipalInfo{ID: "charlie", Kind: principal.KindJWT})
 	if err := authorizer.Check(charlieCtx, RelationCanDelete, ActorObject("team-a", "a1")); err != nil {
-		t.Fatalf("Check(a1) failed: %v", err)
+		t.Fatalf("Check(charlie, a1) failed: %v", err)
 	}
 
 	before := gatherCounter(t, "openfga_check_cache_hit_count")
 	if err := authorizer.Check(charlieCtx, RelationCanDelete, ActorObject("team-a", "a2")); err != nil {
-		t.Fatalf("Check(a2) failed: %v", err)
+		t.Fatalf("Check(charlie, a2) failed: %v", err)
 	}
 	after := gatherCounter(t, "openfga_check_cache_hit_count")
 	if after <= before {
 		t.Errorf("openfga_check_cache_hit_count did not increment on sibling actor a2: before=%v after=%v", before, after)
+	}
+
+	// Verify parent_global inheritance also shares cached atespace/global subchecks.
+	aliceCtx := principal.InjectContext(ctx, principal.PrincipalInfo{ID: "alice", Kind: principal.KindJWT})
+	if err := authorizer.Check(aliceCtx, RelationCanDelete, ActorObject("team-a", "a1")); err != nil {
+		t.Fatalf("Check(alice, a1) failed: %v", err)
+	}
+	beforeGlobal := gatherCounter(t, "openfga_check_cache_hit_count")
+	if err := authorizer.Check(aliceCtx, RelationCanDelete, ActorObject("team-a", "a2")); err != nil {
+		t.Fatalf("Check(alice, a2) failed: %v", err)
+	}
+	afterGlobal := gatherCounter(t, "openfga_check_cache_hit_count")
+	if afterGlobal <= beforeGlobal {
+		t.Errorf("openfga_check_cache_hit_count did not increment for global owner on sibling actor a2: before=%v after=%v", beforeGlobal, afterGlobal)
 	}
 }
 
