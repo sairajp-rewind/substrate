@@ -113,6 +113,31 @@ func TestLoadFlagsFromEnvOpenFGACacheTTL(t *testing.T) {
 	}
 }
 
+func TestLoadFlagsFromEnvOpenFGACacheLimit(t *testing.T) {
+	old := *experimentalOpenFGACacheLimit
+	t.Cleanup(func() { *experimentalOpenFGACacheLimit = old })
+	t.Setenv("ATE_API_EXPERIMENTAL_OPENFGA_CACHE_LIMIT", "100000")
+	if err := loadFlagsFromEnv(); err != nil {
+		t.Fatal(err)
+	}
+	if *experimentalOpenFGACacheLimit != 100000 {
+		t.Fatalf("openfga cache limit = %d, want 100000", *experimentalOpenFGACacheLimit)
+	}
+	t.Setenv("ATE_API_EXPERIMENTAL_OPENFGA_CACHE_LIMIT", "0")
+	if err := loadFlagsFromEnv(); err != nil {
+		t.Fatal(err)
+	}
+	if *experimentalOpenFGACacheLimit != 0 {
+		t.Fatalf("openfga cache limit = %d, want 0", *experimentalOpenFGACacheLimit)
+	}
+	for _, bad := range []string{"-1", "invalid", "4294967296"} {
+		t.Setenv("ATE_API_EXPERIMENTAL_OPENFGA_CACHE_LIMIT", bad)
+		if err := loadFlagsFromEnv(); err == nil || !strings.Contains(err.Error(), "ATE_API_EXPERIMENTAL_OPENFGA_CACHE_LIMIT must be a non-negative 32-bit integer") {
+			t.Fatalf("loadFlagsFromEnv(%q) error = %v, want cache-limit validation", bad, err)
+		}
+	}
+}
+
 func TestValidateActorJWTIssuer(t *testing.T) {
 	for _, tt := range []struct {
 		issuer  string

@@ -227,12 +227,34 @@ var modelDSL string
 // relation chain to apply. The longest chains in model.fga have five levels,
 // such as tag#can_get through atespace#viewer, editor and owner to
 // global#owner.
-func NewOpenFGAServer(pool *pgxpool.Pool, checkCacheTTL time.Duration) (*server.Server, error) {
+type openFGAServerConfig struct {
+	checkCacheLimit uint32
+}
+
+// OpenFGAServerOption configures NewOpenFGAServer.
+type OpenFGAServerOption func(*openFGAServerConfig)
+
+// WithCheckCacheLimit sets the maximum number of items in OpenFGA's shared
+// check query and iterator cache. 0 keeps OpenFGA's default (10,000). Ignored
+// when checkCacheTTL is 0 (cache disabled).
+func WithCheckCacheLimit(limit uint32) OpenFGAServerOption {
+	return func(cfg *openFGAServerConfig) {
+		cfg.checkCacheLimit = limit
+	}
+}
+
+func NewOpenFGAServer(pool *pgxpool.Pool, checkCacheTTL time.Duration, serverOpts ...OpenFGAServerOption) (*server.Server, error) {
 	if pool == nil {
 		return nil, fmt.Errorf("postgres pool must not be nil")
 	}
 	if checkCacheTTL < 0 {
 		return nil, fmt.Errorf("check cache TTL must not be negative: %s", checkCacheTTL)
+	}
+	var cfg openFGAServerConfig
+	for _, opt := range serverOpts {
+		if opt != nil {
+			opt(&cfg)
+		}
 	}
 	rawDatastore, err := postgres.NewWithDB(pool, nil, sqlcommon.NewConfig())
 	if err != nil {
@@ -253,6 +275,9 @@ func NewOpenFGAServer(pool *pgxpool.Pool, checkCacheTTL time.Duration) (*server.
 			server.WithCheckIteratorCacheEnabled(true),
 			server.WithCheckIteratorCacheTTL(checkCacheTTL),
 		)
+		if cfg.checkCacheLimit > 0 {
+			opts = append(opts, server.WithCheckCacheLimit(cfg.checkCacheLimit))
+		}
 	}
 	fgaServer, err := server.NewServerWithOpts(opts...)
 	if err != nil {

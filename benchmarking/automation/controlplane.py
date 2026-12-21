@@ -45,6 +45,9 @@ API_SERVER_KNOBS = {
     # OpenFGA Check query-cache and iterator-cache TTL (Go duration string,
     # e.g. "10s"; "0s" disables), set through ateapi's env ConfigMap.
     "openfgaCacheTTL",
+    # Maximum number of items in OpenFGA's shared Check query and iterator
+    # cache (positive 32-bit int), set through ateapi's env ConfigMap.
+    "openfgaCacheLimit",
 }
 
 # Knobs of the `postgres:` section.
@@ -89,6 +92,12 @@ def validate(block: Any) -> None:
     if "openfgaCacheTTL" in api and not _is_duration(api["openfgaCacheTTL"]):
         raise ValueError(
             "controlPlane.apiServer.openfgaCacheTTL must be a duration string such as 10s"
+        )
+    if "openfgaCacheLimit" in api and not (
+        _is_positive_int(api["openfgaCacheLimit"]) and api["openfgaCacheLimit"] <= 0xFFFFFFFF
+    ):
+        raise ValueError(
+            "controlPlane.apiServer.openfgaCacheLimit must be an int between 1 and 4294967295"
         )
     if not isinstance(pg["stats"], bool):
         raise ValueError("controlPlane.postgres.stats must be a bool")
@@ -162,6 +171,8 @@ def shape(cfg: dict[str, Any]) -> None:
         set_pool_max_conns(api["poolMaxConns"])
     if "openfgaCacheTTL" in api:
         set_openfga_cache_ttl(api["openfgaCacheTTL"])
+    if "openfgaCacheLimit" in api:
+        set_openfga_cache_limit(api["openfgaCacheLimit"])
     resize_api_server(api)
     # The placement of the run, for comparing runs: a step compares across
     # runs only when ateapi and Postgres sat on the same nodes.
@@ -238,6 +249,7 @@ def enable_postgres_stats(settings: list[str]) -> None:
 ENV_CONFIGMAP = "ate-api-server-envvars"
 POOL_MAX_CONNS_KEY = "ATE_API_POSTGRES_POOL_MAX_CONNS"
 OPENFGA_CACHE_TTL_KEY = "ATE_API_EXPERIMENTAL_OPENFGA_CACHE_TTL"
+OPENFGA_CACHE_LIMIT_KEY = "ATE_API_EXPERIMENTAL_OPENFGA_CACHE_LIMIT"
 
 
 def pool_max_conns_patch(n: int) -> dict[str, Any]:
@@ -264,6 +276,19 @@ def set_openfga_cache_ttl(ttl: str) -> None:
     run(
         ["kubectl", "-n", NAMESPACE, "patch", "configmap", ENV_CONFIGMAP,
          "--type", "merge", "-p", json.dumps(openfga_cache_ttl_patch(ttl))]
+    )
+
+
+def openfga_cache_limit_patch(limit: int) -> dict[str, Any]:
+    return {"data": {OPENFGA_CACHE_LIMIT_KEY: str(limit)}}
+
+
+def set_openfga_cache_limit(limit: int) -> None:
+    """Set the OpenFGA shared Check and iterator cache item limit ateapi reads
+    at start; the resize_api_server rollout that follows picks it up."""
+    run(
+        ["kubectl", "-n", NAMESPACE, "patch", "configmap", ENV_CONFIGMAP,
+         "--type", "merge", "-p", json.dumps(openfga_cache_limit_patch(limit))]
     )
 
 
