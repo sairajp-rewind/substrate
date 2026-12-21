@@ -47,7 +47,7 @@ class ValidateTest(unittest.TestCase):
     def test_valid_knobs(self):
         controlplane.validate(API)
         controlplane.validate(
-            {"apiServer": {"cpu": "1500m", "memory": "8Gi", "replicas": 2, "poolMaxConns": 16, "openfgaCacheTTL": "10s"},
+            {"apiServer": {"cpu": "1500m", "memory": "8Gi", "replicas": 2, "poolMaxConns": 16, "openfgaCacheTTL": "10s", "openfgaCacheLimit": 100000},
              "postgres": {"stats": False}})
         controlplane.validate(
             {**API, "postgres": {"args": ["commit_delay=100", "max_wal_size=16GB"]}})
@@ -76,6 +76,11 @@ class ValidateTest(unittest.TestCase):
             api(openfgaCacheTTL=10),
             api(openfgaCacheTTL="10"),
             api(openfgaCacheTTL="-1s"),
+            api(openfgaCacheLimit=0),
+            api(openfgaCacheLimit=-1),
+            api(openfgaCacheLimit=True),
+            api(openfgaCacheLimit="100000"),
+            api(openfgaCacheLimit=1 << 32),
             api(memory="4 GiB"),
             pg(stats="yes"),
             pg(statz=True),
@@ -127,12 +132,19 @@ class ShapeTest(unittest.TestCase):
         calls = []
         stub(self, **{
             name: lambda *_, name=name: calls.append(name)
-            for name in ("enable_postgres_stats", "set_pool_max_conns", "set_openfga_cache_ttl", "resize_api_server", "run_no_check")
+            for name in (
+                "enable_postgres_stats",
+                "set_pool_max_conns",
+                "set_openfga_cache_ttl",
+                "set_openfga_cache_limit",
+                "resize_api_server",
+                "run_no_check",
+            )
         })
-        controlplane.shape(controlplane.config({"apiServer": {"cpu": 2, "poolMaxConns": 40, "openfgaCacheTTL": "10s"}}))
+        controlplane.shape(controlplane.config({"apiServer": {"cpu": 2, "poolMaxConns": 40, "openfgaCacheTTL": "10s", "openfgaCacheLimit": 100000}}))
         self.assertEqual(
             [c for c in calls if c != "run_no_check"],
-            ["enable_postgres_stats", "set_pool_max_conns", "set_openfga_cache_ttl", "resize_api_server"],
+            ["enable_postgres_stats", "set_pool_max_conns", "set_openfga_cache_ttl", "set_openfga_cache_limit", "resize_api_server"],
         )
 
     def test_unset_pool_size_keeps_the_install(self):
@@ -208,6 +220,14 @@ class OpenFGACacheTTLTest(unittest.TestCase):
         self.assertEqual(
             controlplane.openfga_cache_ttl_patch("10s"),
             {"data": {"ATE_API_EXPERIMENTAL_OPENFGA_CACHE_TTL": "10s"}},
+        )
+
+
+class OpenFGACacheLimitTest(unittest.TestCase):
+    def test_patch(self):
+        self.assertEqual(
+            controlplane.openfga_cache_limit_patch(100000),
+            {"data": {"ATE_API_EXPERIMENTAL_OPENFGA_CACHE_LIMIT": "100000"}},
         )
 
 

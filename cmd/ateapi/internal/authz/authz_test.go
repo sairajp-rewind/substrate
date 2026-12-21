@@ -692,9 +692,9 @@ func TestNewOpenFGAServer_CheckCache(t *testing.T) {
 
 	// grantCheckRevoke grants bob editor on atespace, checks that he passes
 	// can_get, then revokes the grant.
-	grantCheckRevoke := func(t *testing.T, ttl time.Duration, atespace string) *Authorizer {
+	grantCheckRevoke := func(t *testing.T, ttl time.Duration, atespace string, opts ...OpenFGAServerOption) *Authorizer {
 		t.Helper()
-		fgaSrv, err := NewOpenFGAServer(pool, ttl)
+		fgaSrv, err := NewOpenFGAServer(pool, ttl, opts...)
 		if err != nil {
 			t.Fatalf("NewOpenFGAServer(%s) failed: %v", ttl, err)
 		}
@@ -729,6 +729,20 @@ func TestNewOpenFGAServer_CheckCache(t *testing.T) {
 		authorizer := grantCheckRevoke(t, time.Hour, "cache-hit")
 		if err := authorizer.Check(bobCtx, RelationCanGet, AtespaceObject("cache-hit")); err != nil {
 			t.Errorf("expected the cached allow within the TTL, got %v", err)
+		}
+	})
+
+	t.Run("zero cache limit keeps OpenFGA default caching enabled", func(t *testing.T) {
+		authorizer := grantCheckRevoke(t, time.Hour, "cache-limit-zero", WithCheckCacheLimit(0))
+		if err := authorizer.Check(bobCtx, RelationCanGet, AtespaceObject("cache-limit-zero")); err != nil {
+			t.Errorf("expected cached allow with zero cache limit (OpenFGA default), got %v", err)
+		}
+	})
+
+	t.Run("custom cache limit serves cached allow within TTL", func(t *testing.T) {
+		authorizer := grantCheckRevoke(t, time.Hour, "cache-limit-custom", WithCheckCacheLimit(100000))
+		if err := authorizer.Check(bobCtx, RelationCanGet, AtespaceObject("cache-limit-custom")); err != nil {
+			t.Errorf("expected cached allow with custom cache limit, got %v", err)
 		}
 	})
 

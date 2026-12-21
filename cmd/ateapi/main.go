@@ -76,6 +76,7 @@ var (
 	postgresSchema                    = pflag.String("postgres-schema", "substrate", "PostgreSQL schema for Substrate tables. This overrides a search_path connection parameter.")
 	postgresPoolMaxConns              = pflag.Int32("postgres-pool-max-conns", 0, "Maximum connections in the shared Substrate and OpenFGA read/write PostgreSQL pool. Does not affect the owner, watch, or readiness probe pools. The DSN or pgx default is used when unset.")
 	experimentalOpenFGACacheTTL       = pflag.Duration("experimental-openfga-cache-ttl", 0, "How long to cache OpenFGA Check results and tuple reads in memory (experimental). 0 disables the cache. A grant or revoke can take up to five times this to apply; see docs/guides/authorization.md.")
+	experimentalOpenFGACacheLimit     = pflag.Uint32("experimental-openfga-cache-limit", 0, "Maximum number of items in OpenFGA's shared Check query and iterator cache (experimental). 0 uses OpenFGA's default (10000). Only applies when --experimental-openfga-cache-ttl is positive.")
 	// TODO: Move the authz settings into the hot-reloadable config proto
 	// (agent-substrate/substrate#2021) once it lands, so bootstrap owner
 	// changes take effect without a restart.
@@ -255,7 +256,7 @@ func main() {
 	ateletSPIFFEID := installdefaults.SPIFFEID(ateletNamespace, *ateletServiceAccount)
 	slog.InfoContext(ctx, "Resolved atelet namespace", slog.String("atelet-namespace", ateletNamespace), slog.String("atelet-spiffe-id", ateletSPIFFEID))
 
-	fgaServer, err := authz.NewOpenFGAServer(pool, *experimentalOpenFGACacheTTL)
+	fgaServer, err := authz.NewOpenFGAServer(pool, *experimentalOpenFGACacheTTL, authz.WithCheckCacheLimit(*experimentalOpenFGACacheLimit))
 	if err != nil {
 		serverboot.Fatal(ctx, "Failed to create OpenFGA server", err)
 	}
@@ -435,6 +436,15 @@ func loadFlagsFromEnv() error {
 			*experimentalOpenFGACacheTTL = value
 		}
 	}
+	if !pflag.CommandLine.Changed("experimental-openfga-cache-limit") {
+		if raw, ok := os.LookupEnv("ATE_API_EXPERIMENTAL_OPENFGA_CACHE_LIMIT"); ok && raw != "" {
+			value, err := strconv.ParseUint(raw, 10, 32)
+			if err != nil {
+				return fmt.Errorf("ATE_API_EXPERIMENTAL_OPENFGA_CACHE_LIMIT must be a non-negative 32-bit integer")
+			}
+			*experimentalOpenFGACacheLimit = uint32(value)
+		}
+	}
 	return nil
 }
 
@@ -463,6 +473,7 @@ func logFlagValues(ctx context.Context) {
 		slog.String("postgres-schema", *postgresSchema),
 		slog.Int("postgres-pool-max-conns", int(*postgresPoolMaxConns)),
 		slog.Duration("experimental-openfga-cache-ttl", *experimentalOpenFGACacheTTL),
+		slog.Uint64("experimental-openfga-cache-limit", uint64(*experimentalOpenFGACacheLimit)),
 		slog.Any("authz-bootstrap-owners", *authzBootstrapOwners),
 		slog.String("actor-id-jwt-pool", *actorIDJWTPoolFile),
 		slog.String("actor-jwt-issuer", *actorJWTIssuer),
