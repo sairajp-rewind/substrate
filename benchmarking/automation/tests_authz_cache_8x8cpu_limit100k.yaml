@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# OpenFGA large-cache (100k items/pod) sweep for 8x8cpu_size10: 10s and 30s.
+# OpenFGA large-cache (100k items/pod) sweep for 8x8cpu_size10: 10s, 30s, 60s.
 # Retains the 5000-9000 RPS 1:1 comparison steps and extends through 11000 RPS
 # to capture the shifted saturation ceiling once eviction stops.
 tests:
@@ -75,6 +75,40 @@ tests:
       memory: 4Gi
       poolMaxConns: 30
       openfgaCacheTTL: 30s
+      openfgaCacheLimit: 100000
+    postgres:
+      args:
+      - track_wal_io_timing=on
+  flags:
+  - --ladder-spawn-rate
+  - '14000'
+  - --ladder
+  - 14000:3m@5000,14000:3m@5500,14000:3m@6000,14000:3m@6500,14000:3m@7000,14000:3m@7500,14000:3m@8000,14000:3m@8500,14000:3m@9000,14000:3m@9500,14000:3m@10000,14000:3m@10500,14000:3m@11000
+- name: ateapi_authz_hotpath_fake_8x8cpu_size10_cache_60s_limit100k
+  type: locust
+  description: 'ate-api-server hot-path authz on the fake data plane, 8 ate-api-server replicas at 8 CPUs, size10 Postgres, OpenFGA cache TTL 60s, limit 100k items/pod: rate ladder 5000-11000 cold resumes/s'
+  targetCluster: dev
+  file: /app/tests/resumepaused.py,/app/shapes/ladder_shape.py
+  duration: 42m
+  users: 14000
+  workerCount: 200
+  actorCPU: 5m
+  actorMemory: 5Mi
+  runnerCpu: '16'
+  runnerMemory: 7Gi
+  isolate:
+    delay: 150ms
+  ateArgs:
+  - --cordon-system-infra-components
+  - --cluster-size=size10
+  - --ateapi-authz-bootstrap-owners=system:serviceaccount:ate-system:ate-client
+  controlPlane:
+    apiServer:
+      replicas: 8
+      cpu: 8
+      memory: 4Gi
+      poolMaxConns: 30
+      openfgaCacheTTL: 60s
       openfgaCacheLimit: 100000
     postgres:
       args:
